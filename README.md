@@ -2,7 +2,12 @@
 
 <p align="center">
   <b>专为 Google Gemini 自定义 MCP 打造的本地连接器</b><br/>
+  <b>Dedicated to Google Gemini Custom MCP Connectors</b><br/>
   单文件 Windows <code>.exe</code> · OAuth 2.1 + PKCE S256 · 内置公网隧道 · 沙箱目录保护与离线 Web 控制台
+</p>
+
+<p align="center">
+  <a href="#中文说明">中文</a> · <a href="#english">English</a>
 </p>
 
 <p align="center">
@@ -14,6 +19,8 @@
 </p>
 
 ---
+
+<a id="中文说明"></a>
 
 ## 这是什么？
 
@@ -212,6 +219,59 @@ npm run build
 - 访问口令等同共享目录钥匙，请勿泄露或提交到 Git 仓库。
 - 开启公网隧道时，请仅共享必要的文件夹；不使用时点击控制台「安全关闭服务」或停止隧道。
 - 本仓库 `.gitignore` 已默认排除 `token.txt`、`oauth-state.json`、`config.json`、`*.log`、`bin/`、`dist/`、`*.exe` 等敏感/大文件。
+
+---
+
+<a id="english"></a>
+
+## English
+
+**Local Share MCP** is a standalone Windows single-file `.exe` (built with Node.js SEA) **dedicated to connecting Google Gemini Desktop custom MCP connectors** to a sandboxed folder on your PC.
+
+Because Gemini custom MCP connectors connect from the cloud and strictly require **public HTTPS + standard OAuth 2.1**, this app bundles everything into one executable with an offline local web console:
+
+- **Dedicated OAuth 2.1 server** — RFC 9728 protected-resource metadata, RFC 8414 authorization-server metadata, RFC 7591 dynamic client registration, authorization code + PKCE (`S256`), `refresh_token` rotation (access 1h / refresh 30d), and revocation persisted in `oauth-state.json`.
+- **Dual-port isolation** —
+  - `127.0.0.1:3000/mcp`: the only port intended to be exposed via tunnel (OAuth 2.1 + stateless Streamable HTTP MCP; no admin routes).
+  - `127.0.0.1:3001/`: loopback-only offline web console rejecting proxy headers (`CF-Connecting-IP`, `X-Forwarded-*`), validating `Host`/`Origin`, and enforcing a per-process `X-Admin-Token` + `HttpOnly; SameSite=Strict` cookie.
+- **Built-in tunnel manager** — prefers `cloudflared` with `--protocol http2` (works reliably behind HTTP proxies), automatically falls back to OpenSSH `localhost.run` (tracks rotated domains in real time), or accepts a manual fixed HTTPS tunnel URL.
+- **Sandboxed folder access** — every path is validated via `path.resolve` + `fs.realpathSync` to block `..` traversal and symlink/junction escapes; deleting the shared root is disallowed.
+- **9 MCP tools** — 5 read-only (`shared_info`, `list_files`, `read_text_file`, `file_info`, `find_files`) and 4 write tools (`write_text_file`, `make_directory`, `move_file`, `delete_file`), hot-toggleable from the console without restarting.
+- **Offline web console (6 tabs)** — Overview (live topology, tunnel control, hot read/write switch, token management, SSE stream), Connect Wizard (Gemini URL + optional local Bearer snippet/Antigravity config writer), Files, OAuth Management, Tool Playground, and Logs & Settings.
+- **Local debugging compatibility** — also accepts a static Bearer token (`token.txt`) on `http://127.0.0.1:3000/mcp` for tools like Antigravity or `curl`.
+
+### Requirements
+
+- **Running the `.exe`**: Windows 10/11 (x64), no Node.js required. For cloud Gemini access, place `cloudflared.exe` in `bin\` next to (or above) the `.exe` or on `PATH`; otherwise Windows built-in OpenSSH (`ssh.exe`) is used as fallback.
+- **Building from source**: Node.js 22+ (Windows x64) and `npm`.
+
+### Quick Start
+
+1. Download `local-share-mcp.exe` from [Releases](https://github.com/11hyy/local-share-mcp/releases) and double-click it (or run `.\local-share-mcp.exe --root D:\mcp-share --allow-write --tunnel`).
+2. In the local console (`http://127.0.0.1:3001/`), start the tunnel on **Overview** and copy the generated `https://.../mcp` URL.
+3. Add a custom MCP connector in Google Gemini Desktop with that HTTPS URL, then enter the access token shown in the console (`%APPDATA%\local-share-mcp\token.txt`) on the OAuth consent page.
+
+### Build from Source
+
+```powershell
+git clone https://github.com/11hyy/local-share-mcp.git
+cd local-share-mcp
+npm install
+npm run build
+# Output: dist\local-share-mcp.exe
+```
+
+Pushing a `v*` tag triggers `.github/workflows/release.yml` on `windows-latest` to build and attach `local-share-mcp.exe` to GitHub Releases automatically.
+
+### Troubleshooting
+
+- **Gemini shows 502 / timeout / `No tunnel here`**: free `localhost.run` tunnels may throttle heavily or rotate/timeout when idle. Place `cloudflared.exe` in `bin\` so `--protocol http2` is used, or use a fixed domain tunnel (named Cloudflare Tunnel / `cpolar` / `ngrok`).
+- **OAuth passcode rejected**: enter the access token from the console / `token.txt`, not your Google account password.
+- **Windows SmartScreen warning**: expected for unsigned Node SEA executables; verify the SHA-256 checksum before running.
+
+### Security
+
+Treat the access token as the key to your shared folder. Do not commit `token.txt`, `oauth-state.json`, `config.json`, or logs (already excluded by `.gitignore`), and stop the tunnel or server when not in use.
 
 ---
 

@@ -23,14 +23,25 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 dist/local-share-mcp.exe).Hash.ToLower()
+          "$hash  local-share-mcp.exe" | Set-Content -Path dist/local-share-mcp.exe.sha256 -Encoding ascii -NoNewline
+
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
           name: local-share-mcp-win-x64
-          path: dist/local-share-mcp.exe
+          path: |
+            dist/local-share-mcp.exe
+            dist/local-share-mcp.exe.sha256
 
       - name: Attach to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/local-share-mcp.exe
+          generate_release_notes: true
+          files: |
+            dist/local-share-mcp.exe
+            dist/local-share-mcp.exe.sha256
