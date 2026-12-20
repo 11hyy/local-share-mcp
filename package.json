@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Standalone Windows EXE + local web console for a sandboxed MCP server (Streamable HTTP + OAuth 2.1 + built-in tunnel) connecting Gemini Desktop & Antigravity to your PC",
+  "description": "Standalone Windows EXE + local web console dedicated to connecting Google Gemini Desktop custom MCP (OAuth 2.1 + PKCE S256 + built-in tunnel) to a sandboxed local folder",
   "license": "MIT",
   "scripts": {
     "start": "node server.mjs",

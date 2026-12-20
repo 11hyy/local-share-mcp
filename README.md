@@ -1,8 +1,8 @@
 # Local Share MCP
 
 <p align="center">
-  <b>将本机任意文件夹变成带 OAuth 2.1 鉴权、沙箱保护与本地 Web 控制台的 MCP 服务器</b><br/>
-  单文件 Windows <code>.exe</code> · 零依赖开箱即用 · 支持 <b>Google Gemini 桌面版</b> 与 <b>Antigravity</b>
+  <b>专为 Google Gemini 自定义 MCP 打造的本地连接器</b><br/>
+  单文件 Windows <code>.exe</code> · OAuth 2.1 + PKCE S256 · 内置公网隧道 · 沙箱目录保护与离线 Web 控制台
 </p>
 
 <p align="center">
@@ -17,13 +17,10 @@
 
 ## 这是什么？
 
-**Local Share MCP** 是一个独立打包的 Windows 单文件程序（基于 Node.js SEA）。它把你电脑上指定的一个文件夹封装成标准 **MCP（Model Context Protocol，Streamable HTTP）** 服务，并提供一个仅本机可访问的离线 **Web 管理控制台**，让：
+**Local Share MCP** 是一个**专门面向 Google Gemini（桌面版自定义 MCP 连接器）**打造的独立 Windows 单文件程序（基于 Node.js SEA）。针对 Gemini 自定义 MCP 强制要求公网 HTTPS 与标准 OAuth 2.1 授权的特性，它将你电脑上指定的一个文件夹封装成开箱即用的 MCP 服务，并提供仅本机可访问的离线 **Web 管理控制台**：
 
-- **Google Gemini 桌面版**（从云端发起自定义 MCP 连接器，通过内置公网隧道 + OAuth 2.1 授权访问）
-- **Antigravity**（本机 `127.0.0.1` 直连，使用 Bearer Token 访问）
-- 其他兼容 Streamable HTTP 的 MCP 客户端
-
-都能安全、可控地浏览、搜索、读取和（按需开启）编辑你指定的共享目录。
+- **Google Gemini 桌面版（核心场景）**：从云端发起自定义 MCP 连接器，通过内置公网隧道 + OAuth 2.1（PKCE S256）授权安全访问本机目录。
+- **附带本机调试兼容**：也可使用静态 Bearer Token 在本机直连（如 Antigravity 或 `curl`），方便本地排查与测试。
 
 ---
 
