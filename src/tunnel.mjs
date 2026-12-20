@@ -225,19 +225,32 @@ export function createTunnelManager({ config, onUpdate, onLog, log }) {
           if (!line) continue;
           pushLog(`[${provider}] ${line}`);
           const match = urlRegex.exec(line);
-          if (match && !settled) {
+          if (match) {
             const url = match[0].replace(/\/+$/, '');
-            setState({
-              status: 'connected',
-              provider,
-              publicUrl: url,
-              mcpUrl: `${url}/mcp`,
-              startedAt: new Date().toISOString(),
-              error: null,
-            });
-            log(`tunnel connected (${provider}): ${url}/mcp`);
-            finish({ ok: true, url });
-            return;
+            if (!settled) {
+              setState({
+                status: 'connected',
+                provider,
+                publicUrl: url,
+                mcpUrl: `${url}/mcp`,
+                startedAt: new Date().toISOString(),
+                error: null,
+              });
+              log(`tunnel connected (${provider}): ${url}/mcp`);
+              finish({ ok: true, url });
+              return;
+            }
+            if (url !== state.publicUrl) {
+              setState({
+                status: 'connected',
+                provider,
+                publicUrl: url,
+                mcpUrl: `${url}/mcp`,
+                startedAt: new Date().toISOString(),
+                error: null,
+              });
+              log(`tunnel rotated (${provider}): ${url}/mcp`);
+            }
           }
           if (rateLimitRegex && rateLimitRegex.test(line) && !settled) {
             pushLog(`[tunnel] ${provider} rate-limited (429), switching`);
@@ -304,10 +317,19 @@ export function createTunnelManager({ config, onUpdate, onLog, log }) {
         runId,
         provider: 'cloudflare',
         exe: cfExe,
-        args: ['tunnel', '--url', `http://127.0.0.1:${config.port}`, '--no-autoupdate', '--loglevel', 'info'],
+        args: [
+          'tunnel',
+          '--url',
+          `http://127.0.0.1:${config.port}`,
+          '--protocol',
+          'http2',
+          '--no-autoupdate',
+          '--loglevel',
+          'info',
+        ],
         urlRegex: /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i,
         rateLimitRegex: /\b429\b|error code:\s*1015|too many requests|failed to request quick tunnel/i,
-        timeoutMs: requested === 'auto' ? 18000 : 30000,
+        timeoutMs: requested === 'auto' ? 20000 : 30000,
       });
       if (runId !== activeRunId) return getState();
       if (res.ok) return getState();

@@ -23,10 +23,11 @@ function maskSecret(t) {
 
 export function publicBase(req) {
   const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-  const proto = xfProto || (req.secure ? 'https' : 'http');
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
     .split(',')[0]
     .trim();
+  const isLocalHost = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host);
+  const proto = xfProto || (req.secure || !isLocalHost ? 'https' : 'http');
   return `${proto}://${host}`;
 }
 
