@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="lsm-admin-token" content="__ADMIN_TOKEN__">
+  <meta name="color-scheme" content="dark light">
+  <title>Local Share MCP · 控制台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">跳转到主内容</a>
+
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside class="nav-rail" aria-label="主导航">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <rect x="2" y="6" width="8" height="20" rx="2" stroke="currentColor" stroke-width="2"/>
+            <rect x="22" y="6" width="8" height="20" rx="2" stroke="currentColor" stroke-width="2"/>
+            <path d="M10 16H22" stroke="var(--emerald)" stroke-width="2" stroke-dasharray="2.5 2"/>
+            <circle cx="16" cy="16" r="2.75" fill="var(--cerulean)"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">LOCAL SHARE</div>
+          <div class="brand-sub">MCP · 控制台 <span id="rail-version" class="mono version-chip">v—</span></div>
+        </div>
+      </div>
+
+      <nav class="rail-nav" role="tablist" aria-label="控制台视图">
+        <button class="nav-item is-active" type="button" role="tab" aria-selected="true" data-tab="overview">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2.5" y="2.5" width="6.5" height="6.5" rx="1.2"/>
+              <rect x="11" y="2.5" width="6.5" height="4" rx="1.2"/>
+              <rect x="11" y="8.5" width="6.5" height="9" rx="1.2"/>
+              <rect x="2.5" y="11" width="6.5" height="6.5" rx="1.2"/>
+            </svg>
+          </span>
+          <span class="nav-label">总览</span>
+          <span class="nav-indicator" id="nav-tunnel-dot" title="隧道状态"></span>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="connect">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 12l4-4"/>
+              <path d="M6.5 9.5L4.8 11.2a2.8 2.8 0 0 0 4 4L10.5 13.5"/>
+              <path d="M13.5 10.5l1.7-1.7a2.8 2.8 0 0 0-4-4L9.5 6.5"/>
+            </svg>
+          </span>
+          <span class="nav-label">接入向导</span>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="files">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.8l1.6 2h6.6a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5V5.5z"/>
+            </svg>
+          </span>
+          <span class="nav-label">共享文件</span>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="oauth">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2.2l6 2.3v4.8c0 4-2.5 7.2-6 8.5-3.5-1.3-6-4.5-6-8.5V4.5l6-2.3z"/>
+              <path d="M7.5 10.1l1.7 1.7 3.5-3.5"/>
+            </svg>
+          </span>
+          <span class="nav-label">OAuth 授权</span>
+          <span class="nav-badge mono" id="nav-oauth-count">0</span>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="playground">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 5.5l4.2 4.5-4.2 4.5"/>
+              <path d="M9.5 14.5h7"/>
+            </svg>
+          </span>
+          <span class="nav-label">工具调试</span>
+          <span class="nav-badge mono" id="nav-tools-count">0</span>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="settings">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6h12M4 10h12M4 14h12"/>
+              <circle cx="7" cy="6" r="1.5" fill="var(--bg-rail)"/>
+              <circle cx="13" cy="10" r="1.5" fill="var(--bg-rail)"/>
+              <circle cx="8.5" cy="14" r="1.5" fill="var(--bg-rail)"/>
+            </svg>
+          </span>
+          <span class="nav-label">日志与设置</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <div class="rail-endpoint" title="本机 MCP 服务监听地址">
+          <span class="status-dot is-emerald" id="rail-server-dot"></span>
+          <div class="rail-endpoint-meta">
+            <span class="rail-endpoint-label">本机服务</span>
+            <span class="rail-endpoint-addr mono" id="rail-local-addr">127.0.0.1:—</span>
+          </div>
+        </div>
+
+        <button class="rail-btn" id="btn-theme-toggle" type="button" aria-label="切换深色或浅色主题">
+          <span class="theme-icon-dark" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="10" cy="10" r="3.6"/>
+              <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/>
+            </svg>
+          </span>
+          <span class="theme-icon-light" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16.2 11.9A6.6 6.6 0 0 1 8.1 3.8a6.8 6.8 0 1 0 8.1 8.1z"/>
+            </svg>
+          </span>
+          <span id="theme-toggle-label">纸感亮色</span>
+        </button>
+
+        <button class="rail-btn is-danger" id="btn-rail-shutdown" type="button">
+          <span aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2.8v6.2"/>
+              <path d="M5.6 5.4a6.4 6.4 0 1 0 8.8 0"/>
+            </svg>
+          </span>
+          <span>安全关闭</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="topbar-title" class="topbar-title">总览</h1>
+          <span id="topbar-subtitle" class="topbar-sub">桥接状态与实时遥测</span>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" class="quick-url-pill" id="btn-top-copy-url" title="复制公网 MCP 地址">
+            <span class="status-dot is-muted" id="top-url-dot"></span>
+            <span class="quick-url-text mono" id="top-url-text">隧道未启动</span>
+            <svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="5" y="5" width="8" height="8" rx="1.4"/>
+              <path d="M3 10.5V3.8A1.3 1.3 0 0 1 4.3 2.5H11"/>
+            </svg>
+          </button>
+
+          <button type="button" class="mode-badge is-readonly" id="btn-top-write-toggle" title="点击快速切换只读 / 读写模式">
+            <span class="mode-dot"></span>
+            <span id="top-write-label">只读模式</span>
+          </button>
+
+          <div class="sse-pill" id="sse-indicator" title="实时事件流 (SSE)">
+            <span class="status-dot is-amber" id="sse-dot"></span>
+            <span id="sse-label">连接中</span>
+          </div>
+
+          <button type="button" class="btn btn-icon" id="btn-global-refresh" title="刷新状态" aria-label="刷新状态">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6L16.5 7.3"/>
+              <path d="M16.5 3.2v4.1h-4.1"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main id="main-content" class="main-content" tabindex="-1">
+        <!-- ==================== VIEW 1: OVERVIEW ==================== -->
+        <section id="view-overview" class="view-panel is-active" data-view="overview">
+          <!-- Live Bridge Topology Hero -->
+          <article class="panel topology-hero">
+            <div class="hero-header">
+              <div>
+                <div class="eyebrow">LIVE BRIDGE TOPOLOGY · 实时桥接拓扑</div>
+                <h2 class="hero-title">本机文件夹 ⇄ 云端 AI 客户端</h2>
+              </div>
+              <div class="hero-actions">
+                <span class="badge mono" id="hero-fallback-badge" hidden>已自动回退</span>
+                <span class="badge" id="hero-bridge-badge">待机中</span>
+                <button type="button" class="btn btn-sm btn-ghost" data-jump-tab="connect">查看接入向导</button>
+              </div>
+            </div>
+
+            <div class="topology-grid" id="topology-grid">
+              <!-- Node 1: Clients -->
+              <div class="topo-node is-client">
+                <div class="topo-node-top">
+                  <span class="topo-tag mono">NODE 01 · CLIENT</span>
+                  <span class="status-dot is-cerulean"></span>
+                </div>
+                <div class="topo-node-head">
+                  <div class="topo-glyph is-cerulean" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                      <path d="M19 16l.7 1.8L21.5 18.5l-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/>
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="topo-name">Gemini 桌面版 / Antigravity</div>
+                    <div class="topo-desc">OAuth 2.1 公网接入 · 本机直连</div>
+                  </div>
+                </div>
+                <div class="topo-meta">
+                  <div class="topo-kv">
+                    <span>已授权客户端</span>
+                    <strong class="mono" id="topo-oauth-clients">0</strong>
+                  </div>
+                  <div class="topo-kv">
+                    <span>Antigravity</span>
+                    <strong id="topo-ag-state">未配置</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Conduit A -->
+              <div class="topo-conduit" id="conduit-left" aria-hidden="true">
+                <svg viewBox="0 0 120 44" preserveAspectRatio="none">
+                  <line x1="4" y1="18" x2="116" y2="18" class="conduit-track"/>
+                  <line x1="4" y1="18" x2="116" y2="18" class="conduit-flow"/>
+                  <line x1="4" y1="26" x2="116" y2="26" class="conduit-track"/>
+                  <line x1="4" y1="26" x2="116" y2="26" class="conduit-flow is-reverse"/>
+                  <circle cx="4" cy="18" r="2.5" class="conduit-pin"/>
+                  <circle cx="116" cy="26" r="2.5" class="conduit-pin"/>
+                </svg>
+                <span class="conduit-label mono">HTTPS / SSE</span>
+              </div>
+
+              <!-- Node 2: Tunnel -->
+              <div class="topo-node is-tunnel" id="topo-tunnel-node">
+                <div class="topo-node-top">
+                  <span class="topo-tag mono">NODE 02 · TUNNEL</span>
+                  <span class="status-pill is-muted" id="topo-tunnel-pill">已停止</span>
+                </div>
+                <div class="topo-node-head">
+                  <div class="topo-glyph is-tunnel" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M7 18a4 4 0 0 1-.8-7.9A5.5 5.5 0 0 1 16.9 9 3.5 3.5 0 0 1 17 16H7z"/>
+                      <path d="M12 12v9"/>
+                      <path d="M9.5 14.5L12 12l2.5 2.5"/>
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="topo-name">公网 HTTPS 隧道</div>
+                    <div class="topo-desc" id="topo-tunnel-provider">Cloudflare / localhost.run</div>
+                  </div>
+                </div>
+                <div class="topo-url-box">
+                  <span class="mono truncate" id="topo-tunnel-url">尚未生成公网地址</span>
+                  <button type="button" class="btn-mini" id="btn-topo-copy-url" disabled>复制</button>
+                </div>
+              </div>
+
+              <!-- Conduit B -->
+              <div class="topo-conduit is-local-active" id="conduit-right" aria-hidden="true">
+                <svg viewBox="0 0 120 44" preserveAspectRatio="none">
+                  <line x1="4" y1="18" x2="116" y2="18" class="conduit-track"/>
+                  <line x1="4" y1="18" x2="116" y2="18" class="conduit-flow"/>
+                  <line x1="4" y1="26" x2="116" y2="26" class="conduit-track"/>
+                  <line x1="4" y1="26" x2="116" y2="26" class="conduit-flow is-reverse"/>
+                  <circle cx="4" cy="18" r="2.5" class="conduit-pin"/>
+                  <circle cx="116" cy="26" r="2.5" class="conduit-pin"/>
+                </svg>
+                <span class="conduit-label mono">127.0.0.1</span>
+              </div>
+
+              <!-- Node 3: Local Sandbox -->
+              <div class="topo-node is-local">
+                <div class="topo-node-top">
+                  <span class="topo-tag mono">NODE 03 · SANDBOX</span>
+                  <span class="status-pill is-amber" id="topo-write-pill">只读</span>
+                </div>
+                <div class="topo-node-head">
+                  <div class="topo-glyph is-emerald" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M3 7a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+                      <path d="M9 13h6"/>
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="topo-name">本机沙箱目录</div>
+                    <div class="topo-desc mono" id="topo-local-endpoint">127.0.0.1:—/mcp</div>
+                  </div>
+                </div>
+                <div class="topo-url-box">
+                  <span class="mono truncate" id="topo-root-path">—</span>
+                  <button type="button" class="btn-mini" data-jump-tab="files">浏览</button>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- 4 Telemetry KPIs -->
+          <div class="kpi-grid">
+            <div class="panel kpi-card">
+              <div class="kpi-label">服务运行时间 &amp; PID</div>
+              <div class="kpi-value mono" id="kpi-uptime">00:00:00</div>
+              <div class="kpi-meta mono">PID <span id="kpi-pid">—</span> · <span id="kpi-runtime">Node</span></div>
+            </div>
+
+            <div class="panel kpi-card">
+              <div class="kpi-label">MCP 请求 / 工具调用</div>
+              <div class="kpi-value mono"><span id="kpi-requests">0</span><span class="kpi-sep">/</span><span id="kpi-tool-calls" class="text-cerulean">0</span></div>
+              <div class="kpi-meta">鉴权失败 <span class="mono" id="kpi-auth-fails">0</span> · 最近 <span class="mono" id="kpi-last-tool">—</span></div>
+            </div>
+
+            <div class="panel kpi-card">
+              <div class="kpi-label">OAuth 客户端 / 令牌</div>
+              <div class="kpi-value mono"><span id="kpi-oauth-clients">0</span><span class="kpi-sep">/</span><span id="kpi-oauth-tokens" class="text-emerald">0</span></div>
+              <div class="kpi-meta">Access <span class="mono" id="kpi-oauth-access">0</span> · Refresh <span class="mono" id="kpi-oauth-refresh">0</span></div>
+            </div>
+
+            <button type="button" class="panel kpi-card kpi-interactive" id="btn-kpi-write-toggle" aria-label="点击切换读写模式">
+              <div class="kpi-label">当前读写模式 <span class="kpi-action-hint">点击切换</span></div>
+              <div class="kpi-value" id="kpi-write-mode">只读保护</div>
+              <div class="kpi-meta" id="kpi-write-desc">仅允许浏览、搜索和读取文本</div>
+            </button>
+          </div>
+
+          <!-- Tunnel + Folder/Token Two-Column Grid -->
+          <div class="two-col-grid">
+            <!-- Tunnel Control Card -->
+            <article class="panel control-card">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">PUBLIC INGRESS</div>
+                  <h3 class="panel-title">公网隧道控制</h3>
+                </div>
+                <span class="status-pill is-muted" id="tunnel-status-pill">已停止</span>
+              </div>
+
+              <div class="form-row">
+                <label class="field-label" for="tunnel-provider-select">隧道通道</label>
+                <div class="select-action-row">
+                  <select id="tunnel-provider-select" class="input">
+                    <option value="auto">智能优先（Cloudflare → localhost.run）</option>
+                    <option value="cloudflare">Cloudflare Quick Tunnel</option>
+                    <option value="localhost.run">localhost.run (SSH)</option>
+                  </select>
+                  <button type="button" class="btn btn-primary" id="btn-tunnel-start">启动隧道</button>
+                  <button type="button" class="btn btn-danger-outline" id="btn-tunnel-stop" disabled>停止</button>
+                </div>
+                <div class="env-caps" id="tunnel-env-caps">
+                  <span class="cap-chip" id="cap-cloudflared">cloudflared: 检测中</span>
+                  <span class="cap-chip" id="cap-ssh">ssh: 检测中</span>
+                </div>
+              </div>
+
+              <div class="endpoint-readout">
+                <div class="endpoint-readout-label">生成的公网 MCP 地址</div>
+                <div class="endpoint-copy-row">
+                  <code id="tunnel-mcp-url" class="mono endpoint-code">尚未启动</code>
+                  <button type="button" class="btn btn-sm" id="btn-copy-tunnel-url" disabled>复制地址</button>
+                </div>
+                <div id="tunnel-error-box" class="inline-alert is-error" hidden></div>
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="form-row">
+                <label class="field-label" for="manual-tunnel-url">手动固定域名（可选）</label>
+                <div class="inline-input-group">
+                  <input id="manual-tunnel-url" type="url" class="input mono" placeholder="https://mcp.example.com">
+                  <button type="button" class="btn btn-ghost" id="btn-save-manual-url">保存并应用</button>
+                </div>
+                <p class="field-hint">已有反向代理、Cloudflare Named Tunnel 或 Tailscale Funnel 时，可填入公网根域名，留空则恢复自动隧道。</p>
+              </div>
+            </article>
+
+            <!-- Folder & Access Token Card -->
+            <article class="panel control-card">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">SANDBOX &amp; CREDENTIAL</div>
+                  <h3 class="panel-title">共享目录与访问口令</h3>
+                </div>
+                <label class="switch-control" title="允许 AI 写入/新建/修改文件">
+                  <input type="checkbox" id="ov-write-switch">
+                  <span class="switch-track"></span>
+                  <span class="switch-text">允许写入</span>
+                </label>
+              </div>
+
+              <div class="form-row">
+                <div class="field-label">当前共享根目录</div>
+                <div class="path-readout">
+                  <code id="ov-root-path" class="mono truncate">—</code>
+                </div>
+                <div class="btn-group">
+                  <button type="button" class="btn btn-sm" id="btn-ov-open-root">打开目录</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-ov-change-root">更换目录</button>
+                </div>
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="form-row">
+                <div class="field-label">访问口令 (Access Token)</div>
+                <div class="token-well">
+                  <code id="ov-token-display" class="mono token-text">••••••••••••</code>
+                  <div class="token-actions">
+                    <button type="button" class="btn btn-sm btn-ghost" id="btn-token-reveal">显示</button>
+                    <button type="button" class="btn btn-sm" id="btn-token-copy">复制口令</button>
+                    <button type="button" class="btn btn-sm btn-danger-outline" id="btn-token-regen">重新生成</button>
+                  </div>
+                </div>
+                <p class="field-hint">Gemini 桌面版首次 OAuth 授权时输入此口令；本机口令文件位于 <code id="ov-token-file" class="mono">—</code></p>
+              </div>
+            </article>
+          </div>
+
+          <!-- Live MCP Feed -->
+          <article class="panel feed-card">
+            <div class="panel-head">
+              <div>
+                <div class="eyebrow">REAL-TIME STREAM</div>
+                <h3 class="panel-title">实时 MCP 调用动态</h3>
+              </div>
+              <div class="btn-group">
+                <span class="badge mono" id="feed-count-badge">0 条</span>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-clear-feed">清空列表</button>
+              </div>
+            </div>
+            <div class="feed-list" id="mcp-feed-list" aria-live="polite">
+              <div class="empty-state compact">等待 MCP 请求到达… 调用任意工具或前往「工具调试」运行一次测试即可实时显示。</div>
+            </div>
+          </article>
+        </section>
+
+        <!-- ==================== VIEW 2: CONNECT ==================== -->
+        <section id="view-connect" class="view-panel" data-view="connect">
+          <div class="connect-grid">
+            <!-- Gemini Desktop -->
+            <article class="panel connect-card is-featured">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">REMOTE OAUTH 2.1</div>
+                  <h3 class="panel-title">Gemini 桌面版接入</h3>
+                </div>
+                <span class="status-pill is-muted" id="conn-gemini-pill">等待公网隧道</span>
+              </div>
+
+              <div id="conn-gemini-warning" class="inline-alert is-amber" hidden>
+                当前公网隧道尚未启动。请先在「总览」页启动隧道或填写固定域名，再将生成的 HTTPS 地址填入 Gemini 桌面版。
+                <button type="button" class="btn btn-sm btn-primary" data-jump-tab="overview">去启动隧道</button>
+              </div>
+
+              <div class="form-row">
+                <div class="field-label">Gemini 远程 MCP 地址</div>
+                <div class="endpoint-copy-row">
+                  <code id="conn-gemini-url" class="mono endpoint-code">尚未生成公网地址</code>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-conn-copy-gemini" disabled>复制地址</button>
+                </div>
+              </div>
+
+              <ol class="step-list">
+                <li>
+                  <span class="step-num mono">01</span>
+                  <div>
+                    <strong>粘贴 MCP URL</strong>
+                    <p>打开 Gemini 桌面版 → 扩展 / 连接器 → 添加自定义 MCP 服务器，粘贴上方 <code>https://.../mcp</code> 地址。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num mono">02</span>
+                  <div>
+                    <strong>点击下一步发起 OAuth 2.1 授权</strong>
+                    <p>Gemini 会自动完成动态客户端注册并打开本机授权确认页。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num mono">03</span>
+                  <div>
+                    <strong>输入本机访问口令</strong>
+                    <p>在授权页填入「总览」中的访问口令（<code>token.txt</code> 内容）并确认授权。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num mono">04</span>
+                  <div>
+                    <strong>连接就绪</strong>
+                    <p>回到 Gemini 即可调用 <code>list_files</code>、<code>read_text_file</code> 等工具；如需收回权限，可随时在「OAuth 授权」页一键吊销。</p>
+                  </div>
+                </li>
+              </ol>
+            </article>
+
+            <!-- Antigravity Direct -->
+            <article class="panel connect-card">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">LOCAL DIRECT</div>
+                  <h3 class="panel-title">Antigravity 本机直连</h3>
+                </div>
+                <span class="status-pill is-muted" id="conn-ag-pill">检测中</span>
+              </div>
+
+              <div class="kv-strip">
+                <div class="kv-item">
+                  <span>配置文件</span>
+                  <code id="conn-ag-path" class="mono truncate">—</code>
+                </div>
+                <div class="kv-item">
+                  <span>口令一致性</span>
+                  <strong id="conn-ag-match">—</strong>
+                </div>
+              </div>
+
+              <div class="code-block-wrap">
+                <div class="code-toolbar">
+                  <span class="mono">mcp_config.json 片段</span>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-copy-ag-json">复制 JSON</button>
+                </div>
+                <pre class="code-well mono" id="conn-ag-json">加载中…</pre>
+              </div>
+
+              <div class="btn-group">
+                <button type="button" class="btn btn-primary" id="btn-apply-ag">一键写入 Antigravity 配置</button>
+                <button type="button" class="btn" id="btn-open-ag-folder">打开配置目录</button>
+              </div>
+
+              <div id="conn-ag-result" class="inline-alert is-emerald" hidden></div>
+            </article>
+          </div>
+
+          <!-- Generic MCP & CLI / Script Downloads -->
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="eyebrow">UNIVERSAL &amp; AUTOMATION</div>
+                <h3 class="panel-title">通用 MCP 客户端与启动命令</h3>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="btn btn-sm" id="btn-dl-bat">下载启动脚本 (.bat)</button>
+                <button type="button" class="btn btn-sm" id="btn-dl-ps1">下载启动脚本 (.ps1)</button>
+              </div>
+            </div>
+
+            <div class="snippet-grid">
+              <div class="code-block-wrap">
+                <div class="code-toolbar">
+                  <span class="mono">通用 MCP JSON</span>
+                  <button type="button" class="btn btn-sm btn-ghost" data-copy-target="conn-generic-json">复制</button>
+                </div>
+                <pre class="code-well mono" id="conn-generic-json">加载中…</pre>
+              </div>
+
+              <div class="code-block-wrap">
+                <div class="code-toolbar">
+                  <span class="mono">cURL 冒烟测试</span>
+                  <button type="button" class="btn btn-sm btn-ghost" data-copy-target="conn-curl-cmd">复制</button>
+                </div>
+                <pre class="code-well mono" id="conn-curl-cmd">加载中…</pre>
+              </div>
+
+              <div class="code-block-wrap">
+                <div class="code-toolbar">
+                  <span class="mono">CLI 启动命令</span>
+                  <button type="button" class="btn btn-sm btn-ghost" data-copy-target="conn-cli-cmd">复制</button>
+                </div>
+                <pre class="code-well mono" id="conn-cli-cmd">加载中…</pre>
+              </div>
+
+              <div class="code-block-wrap">
+                <div class="code-toolbar">
+                  <span class="mono">PowerShell 启动命令</span>
+                  <button type="button" class="btn btn-sm btn-ghost" data-copy-target="conn-ps-cmd">复制</button>
+                </div>
+                <pre class="code-well mono" id="conn-ps-cmd">加载中…</pre>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <!-- ==================== VIEW 3: FILES ==================== -->
+        <section id="view-files" class="view-panel" data-view="files">
+          <div class="panel files-shell">
+            <div class="files-toolbar">
+              <div class="files-nav-left">
+                <button type="button" class="btn btn-sm btn-icon" id="btn-files-up" title="返回上级目录" aria-label="返回上级目录">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 15V5M5.5 9.5L10 5l4.5 4.5"/>
+                  </svg>
+                </button>
+                <div class="breadcrumbs mono" id="files-breadcrumbs" aria-label="当前路径"></div>
+              </div>
+
+              <div class="files-nav-right">
+                <form id="files-search-form" class="search-box">
+                  <input id="files-search-input" type="search" class="input input-sm" placeholder="搜索文件名…">
+                  <button type="submit" class="btn btn-sm">搜索</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-files-clear-search" hidden>清除</button>
+                </form>
+                <button type="button" class="btn btn-sm" id="btn-files-refresh">刷新</button>
+                <button type="button" class="btn btn-sm" id="btn-files-mkdir">新建文件夹</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-files-new">新建文件</button>
+              </div>
+            </div>
+
+            <div class="files-split">
+              <!-- Left: File List -->
+              <div class="files-list-pane">
+                <div class="files-list-head">
+                  <button type="button" class="sort-btn is-active" data-sort="name">名称 <span class="sort-arrow">↑</span></button>
+                  <button type="button" class="sort-btn align-right" data-sort="size">大小 <span class="sort-arrow"></span></button>
+                  <button type="button" class="sort-btn align-right" data-sort="mtime">修改时间 <span class="sort-arrow"></span></button>
+                  <span class="head-spacer"></span>
+                </div>
+                <div id="files-list-body" class="files-list-body">
+                  <div class="empty-state">加载目录中…</div>
+                </div>
+                <div class="files-list-foot mono" id="files-list-meta">0 项</div>
+              </div>
+
+              <!-- Right: File Viewer / Editor -->
+              <div class="files-editor-pane">
+                <div class="editor-head">
+                  <div class="editor-file-info">
+                    <div class="editor-path mono truncate" id="editor-file-path">未选择文件</div>
+                    <div class="editor-meta mono" id="editor-file-meta">从左侧列表点击文件即可预览或编辑</div>
+                  </div>
+                  <div class="btn-group">
+                    <span class="badge is-amber" id="editor-dirty-badge" hidden>未保存</span>
+                    <button type="button" class="btn btn-sm btn-ghost" id="btn-editor-discard" disabled>放弃</button>
+                    <button type="button" class="btn btn-sm" id="btn-editor-append" disabled>追加保存</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="btn-editor-save" disabled>保存</button>
+                  </div>
+                </div>
+
+                <div id="editor-alert" class="inline-alert is-amber" hidden></div>
+                <textarea id="editor-textarea" class="editor-textarea mono" spellcheck="false" placeholder="选择文本文件以查看或编辑内容…" disabled></textarea>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 4: OAUTH ==================== -->
+        <section id="view-oauth" class="view-panel" data-view="oauth">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="eyebrow">RFC 7591 &amp; OAUTH 2.1</div>
+                <h3 class="panel-title">已注册客户端与活跃令牌</h3>
+              </div>
+              <div class="btn-group">
+                <span class="badge mono" id="oauth-summary-badge">0 客户端 · 0 访问令牌 · 0 刷新令牌</span>
+                <button type="button" class="btn btn-sm" id="btn-oauth-refresh">刷新</button>
+                <button type="button" class="btn btn-sm btn-danger" id="btn-oauth-revoke-all">全部吊销</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>客户端名称 / ID</th>
+                    <th>回调地址 (Redirect URIs)</th>
+                    <th>认证方式</th>
+                    <th>注册时间</th>
+                    <th class="align-right">活跃令牌</th>
+                    <th class="align-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="oauth-clients-tbody">
+                  <tr><td colspan="6" class="empty-cell">暂无已注册的 OAuth 客户端</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <div class="two-col-grid">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">ACCESS TOKENS</div>
+                  <h3 class="panel-title">活跃访问令牌</h3>
+                </div>
+                <span class="badge mono" id="oauth-access-badge">0</span>
+              </div>
+              <div id="oauth-access-list" class="token-list">
+                <div class="empty-state compact">暂无活跃访问令牌</div>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">REFRESH TOKENS</div>
+                  <h3 class="panel-title">活跃刷新令牌</h3>
+                </div>
+                <span class="badge mono" id="oauth-refresh-badge">0</span>
+              </div>
+              <div id="oauth-refresh-list" class="token-list">
+                <div class="empty-state compact">暂无活跃刷新令牌</div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 5: PLAYGROUND ==================== -->
+        <section id="view-playground" class="view-panel" data-view="playground">
+          <div class="playground-shell">
+            <aside class="panel playground-tools">
+              <div class="panel-head tight">
+                <div>
+                  <div class="eyebrow">REGISTERED TOOLS</div>
+                  <h3 class="panel-title">MCP 工具列表</h3>
+                </div>
+              </div>
+              <div id="playground-tool-list" class="tool-list"></div>
+            </aside>
+
+            <div class="panel playground-main">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow mono" id="pg-tool-mode-eye">请选择工具</div>
+                  <h3 class="panel-title mono" id="pg-tool-name">—</h3>
+                  <p class="panel-desc" id="pg-tool-desc">从左侧选择一个 MCP 工具进行参数调试和即时回包检查。</p>
+                </div>
+                <div class="btn-group">
+                  <span class="status-pill is-muted" id="pg-tool-state">—</span>
+                  <button type="button" class="btn btn-primary" id="btn-pg-run" disabled>运行测试</button>
+                </div>
+              </div>
+
+              <div id="pg-write-hint" class="inline-alert is-amber" hidden>
+                此工具需要「读写模式」才能执行写入操作。
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-pg-enable-write">立即开启写入</button>
+              </div>
+
+              <div class="pg-split">
+                <div class="pg-pane">
+                  <div class="code-toolbar">
+                    <span class="mono">JSON 参数 (args)</span>
+                    <div class="btn-group">
+                      <button type="button" class="btn btn-sm btn-ghost" id="btn-pg-reset-args">恢复示例</button>
+                      <button type="button" class="btn btn-sm btn-ghost" id="btn-pg-format-args">格式化</button>
+                    </div>
+                  </div>
+                  <textarea id="pg-args-input" class="editor-textarea mono pg-args" spellcheck="false">{}</textarea>
+                  <div id="pg-args-error" class="field-error" hidden></div>
+                </div>
+
+                <div class="pg-pane">
+                  <div class="code-toolbar">
+                    <span class="mono">返回结果</span>
+                    <div class="btn-group">
+                      <span class="badge mono" id="pg-latency">— ms</span>
+                      <span class="status-pill is-muted" id="pg-result-status">待执行</span>
+                    </div>
+                  </div>
+                  <pre class="code-well mono pg-result" id="pg-result-output">点击「运行测试」查看调用结果…</pre>
+                  <details class="raw-rpc-details">
+                    <summary class="mono">原始 JSON-RPC 响应</summary>
+                    <pre class="code-well mono" id="pg-raw-rpc">暂无响应</pre>
+                  </details>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 6: LOGS & SETTINGS ==================== -->
+        <section id="view-settings" class="view-panel" data-view="settings">
+          <!-- Live Logs -->
+          <article class="panel logs-panel">
+            <div class="panel-head">
+              <div>
+                <div class="eyebrow">DIAGNOSTIC STREAM</div>
+                <h3 class="panel-title">实时日志</h3>
+              </div>
+              <div class="log-controls">
+                <div class="segmented" role="group" aria-label="日志源">
+                  <button type="button" class="seg-btn is-active" data-log-source="server">server.log</button>
+                  <button type="button" class="seg-btn" data-log-source="tunnel">tunnel</button>
+                </div>
+                <input id="log-filter-input" type="search" class="input input-sm" placeholder="关键字过滤…">
+                <button type="button" class="btn btn-sm" id="btn-log-pause">暂停滚屏</button>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-log-copy">复制可见</button>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-log-reload">重载尾部</button>
+              </div>
+            </div>
+            <div id="log-viewer" class="log-viewer mono" aria-live="off"></div>
+            <div class="log-foot mono">
+              <span id="log-stats">显示 0 / 0 行</span>
+              <span id="log-scroll-state">自动滚屏已开启</span>
+            </div>
+          </article>
+
+          <div class="two-col-grid">
+            <!-- Service Settings -->
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">CONFIGURATION</div>
+                  <h3 class="panel-title">服务设置</h3>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-save-settings">保存设置</button>
+              </div>
+
+              <div id="settings-restart-note" class="inline-alert is-amber" hidden>
+                部分配置已保存，需要重启 Local Share MCP 进程后完全生效。
+              </div>
+
+              <form id="settings-form" class="settings-form">
+                <div class="form-row">
+                  <label class="field-label" for="cfg-root">共享根目录 (root)</label>
+                  <div class="inline-input-group">
+                    <input id="cfg-root" type="text" class="input mono" required>
+                    <button type="button" class="btn btn-ghost" id="btn-cfg-pick-root">浏览选择</button>
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-row">
+                    <label class="field-label" for="cfg-max-read">单次最大读取字节 (maxReadBytes)</label>
+                    <input id="cfg-max-read" type="number" class="input mono" min="1024" max="5000000" step="1024">
+                  </div>
+
+                  <div class="form-row">
+                    <label class="field-label" for="cfg-tunnel-provider">默认隧道通道</label>
+                    <select id="cfg-tunnel-provider" class="input">
+                      <option value="auto">智能优先 (auto)</option>
+                      <option value="cloudflare">Cloudflare</option>
+                      <option value="localhost.run">localhost.run</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <label class="field-label" for="cfg-manual-url">手动固定域名 (manualTunnelUrl)</label>
+                  <input id="cfg-manual-url" type="url" class="input mono" placeholder="留空表示自动生成隧道域名">
+                </div>
+
+                <div class="switch-row">
+                  <div>
+                    <div class="switch-row-title">启动时自动拉起公网隧道 (autoTunnel)</div>
+                    <div class="field-hint">下次启动服务时自动建立 HTTPS 隧道。</div>
+                  </div>
+                  <label class="switch-control">
+                    <input type="checkbox" id="cfg-auto-tunnel">
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+
+                <div class="switch-row">
+                  <div>
+                    <div class="switch-row-title">允许写入共享目录 (allowWrite)</div>
+                    <div class="field-hint">开启后 MCP 客户端可写入、追加、新建和修改文件。</div>
+                  </div>
+                  <label class="switch-control">
+                    <input type="checkbox" id="cfg-allow-write">
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+              </form>
+            </article>
+
+            <!-- Runtime Info & Danger Zone -->
+            <div class="stack-col">
+              <article class="panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow">RUNTIME &amp; STORAGE</div>
+                    <h3 class="panel-title">运行环境与数据目录</h3>
+                  </div>
+                  <button type="button" class="btn btn-sm" id="btn-open-data-dir">打开数据目录</button>
+                </div>
+                <dl class="info-dl">
+                  <div><dt>数据目录</dt><dd class="mono break-all" id="info-data-dir">—</dd></div>
+                  <div><dt>服务版本</dt><dd class="mono" id="info-version">—</dd></div>
+                  <div><dt>运行形态</dt><dd class="mono" id="info-sea">—</dd></div>
+                  <div><dt>Node.js</dt><dd class="mono" id="info-node">—</dd></div>
+                  <div><dt>系统架构</dt><dd class="mono" id="info-platform">—</dd></div>
+                  <div><dt>管理端端口</dt><dd class="mono" id="info-ports">—</dd></div>
+                  <div><dt>Cloudflared</dt><dd class="mono break-all" id="info-cloudflared">—</dd></div>
+                </dl>
+              </article>
+
+              <article class="panel danger-panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow text-coral">DANGER ZONE</div>
+                    <h3 class="panel-title">安全关闭服务</h3>
+                  </div>
+                </div>
+                <p class="panel-desc">将优雅停止公网隧道并关闭 Local Share MCP 后台进程。关闭后本控制台将断开连接。</p>
+                <button type="button" class="btn btn-danger" id="btn-settings-shutdown">安全关闭服务</button>
+              </article>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Reusable Modal Backdrop -->
+  <div id="modal-root" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h3 id="modal-title" class="modal-title">确认操作</h3>
+        <button type="button" class="btn btn-icon btn-sm" id="modal-close-btn" aria-label="关闭对话框">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M5 5l10 10M15 5L5 15"/>
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Folder Picker Modal -->
+  <div id="folder-picker-root" class="modal-backdrop" hidden>
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="fp-title">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">LOCAL FILESYSTEM</div>
+          <h3 id="fp-title" class="modal-title">选择本机共享目录</h3>
+        </div>
+        <button type="button" class="btn btn-icon btn-sm" id="fp-close-btn" aria-label="关闭目录选择器">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M5 5l10 10M15 5L5 15"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body fp-body">
+        <div class="fp-shortcuts" id="fp-shortcuts"></div>
+        <div class="fp-nav-bar">
+          <button type="button" class="btn btn-sm" id="fp-up-btn">上级</button>
+          <input id="fp-path-input" type="text" class="input input-sm mono" placeholder="输入绝对路径回车跳转">
+          <button type="button" class="btn btn-sm" id="fp-go-btn">跳转</button>
+        </div>
+        <div class="fp-drives" id="fp-drives"></div>
+        <div class="fp-dir-list" id="fp-dir-list"></div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="fp-current mono truncate" id="fp-current-label">—</span>
+        <div class="btn-group">
+          <button type="button" class="btn" id="fp-cancel-btn">取消</button>
+          <button type="button" class="btn btn-primary" id="fp-select-btn">选择此目录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shutdown Overlay -->
+  <div id="shutdown-overlay" class="shutdown-overlay" hidden>
+    <div class="panel shutdown-card">
+      <div class="status-dot is-muted is-lg"></div>
+      <h2>服务已安全关闭</h2>
+      <p>公网隧道已停止，Local Share MCP 进程已退出。现在可以关闭此浏览器标签页。</p>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
