@@ -1,4 +1,4 @@
-name: Build & Release Windows EXE
+name: Build & Release Windows Desktop App
 
 on:
   push:
@@ -26,16 +26,16 @@ jobs:
       - name: Generate SHA-256 checksum
         shell: pwsh
         run: |
-          $hash = (Get-FileHash -Algorithm SHA256 dist/local-share-mcp.exe).Hash.ToLower()
-          "$hash  local-share-mcp.exe" | Set-Content -Path dist/local-share-mcp.exe.sha256 -Encoding ascii -NoNewline
+          $hash = (Get-FileHash -Algorithm SHA256 dist/LocalShareMCP.exe).Hash.ToLower()
+          "$hash  LocalShareMCP.exe" | Set-Content -Path dist/LocalShareMCP.exe.sha256 -Encoding ascii -NoNewline
 
-      - name: Upload EXE artifact
+      - name: Upload Desktop EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: local-share-mcp-win-x64
+          name: LocalShareMCP-win-x64
           path: |
-            dist/local-share-mcp.exe
-            dist/local-share-mcp.exe.sha256
+            dist/LocalShareMCP.exe
+            dist/LocalShareMCP.exe.sha256
 
       - name: Attach to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -43,5 +43,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/local-share-mcp.exe
-            dist/local-share-mcp.exe.sha256
+            dist/LocalShareMCP.exe
+            dist/LocalShareMCP.exe.sha256

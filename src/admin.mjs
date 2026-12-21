@@ -635,5 +635,5 @@ export function createAdminServer({
     }
   });
 
-  return { app, getStatusPayload };
+  return { app, getStatusPayload, adminToken };
 }

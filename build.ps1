@@ -1,4 +1,4 @@
-# One-click build: npm install + npm run build -> dist\local-share-mcp.exe
+# One-click build: npm install + npm run build -> dist\LocalShareMCP.exe
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -8,12 +8,12 @@ Write-Host "npm : $(npm --version)"
 npm install
 npm run build
 
-if (Test-Path .\dist\local-share-mcp.exe) {
-  $f = Get-Item .\dist\local-share-mcp.exe
+if (Test-Path .\dist\LocalShareMCP.exe) {
+  $f = Get-Item .\dist\LocalShareMCP.exe
   Write-Host ""
   Write-Host "OK: $($f.FullName)  ($([math]::Round($f.Length/1MB,1)) MB)"
-  Write-Host "Run:  $($f.FullName) --allow-write --tunnel"
+  Write-Host "Double-click $($f.FullName) to launch the native desktop app (auto-downloads Cloudflare if missing)."
 } else {
-  Write-Host "BUILD FAILED: dist\local-share-mcp.exe not found"
+  Write-Host "BUILD FAILED: dist\LocalShareMCP.exe not found"
   exit 1
 }

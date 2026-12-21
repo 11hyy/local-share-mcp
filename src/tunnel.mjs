@@ -22,22 +22,83 @@ function findInPath(binName) {
   return null;
 }
 
-export function locateCloudflared() {
+function isUsableBinary(filePath, minBytes = 0) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return false;
+    const st = fs.statSync(filePath);
+    return st.isFile() && st.size >= minBytes;
+  } catch {
+    return false;
+  }
+}
+
+export function locateCloudflared(dataDir) {
   const exeDir = path.dirname(process.execPath);
-  const candidates = [
+  const appData = process.env.APPDATA || '';
+  const candidates = [];
+  if (process.env.CLOUDFLARED_PATH) candidates.push(process.env.CLOUDFLARED_PATH);
+  if (dataDir) candidates.push(path.join(dataDir, 'bin', 'cloudflared.exe'));
+  if (appData) candidates.push(path.join(appData, 'local-share-mcp', 'bin', 'cloudflared.exe'));
+  candidates.push(
     path.join(exeDir, 'bin', 'cloudflared.exe'),
     path.join(exeDir, 'cloudflared.exe'),
     path.join(exeDir, '..', 'bin', 'cloudflared.exe'),
     path.join(process.cwd(), 'bin', 'cloudflared.exe'),
-    path.join(process.cwd(), 'cloudflared.exe'),
-  ];
+    path.join(process.cwd(), 'cloudflared.exe')
+  );
   for (const c of candidates) {
     try {
       const full = path.resolve(c);
-      if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
+      if (isUsableBinary(full, process.platform === 'win32' ? 10 * 1024 * 1024 : 1)) {
+        return full;
+      }
     } catch {}
   }
-  return findInPath(process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+  const fromPath = findInPath(process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+  if (fromPath && isUsableBinary(fromPath, process.platform === 'win32' ? 10 * 1024 * 1024 : 1)) {
+    return fromPath;
+  }
+  return null;
+}
+
+const CF_WIN_DOWNLOAD_URL =
+  'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe';
+
+export function downloadCloudflaredCli(dataDir, log, pushLog) {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve(null);
+    const binDir = path.join(dataDir, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const target = path.join(binDir, 'cloudflared.exe');
+    const part = `${target}.part`;
+    const curlExe = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'curl.exe');
+    if (!fs.existsSync(curlExe)) return resolve(null);
+
+    if (pushLog) pushLog('[tunnel] cloudflared not found, auto-downloading via curl.exe...');
+    if (log) log('cloudflared missing; downloading official binary for CLI mode');
+    const proc = spawn(
+      curlExe,
+      ['-L', '--fail', '--silent', '--show-error', '--retry', '2', '-o', part, CF_WIN_DOWNLOAD_URL],
+      { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }
+    );
+    let errText = '';
+    proc.stderr.on('data', (d) => {
+      errText = (errText + d.toString('utf8')).slice(-1024);
+    });
+    proc.on('error', () => resolve(null));
+    proc.on('exit', (code) => {
+      if (code === 0 && isUsableBinary(part, 15 * 1024 * 1024)) {
+        try {
+          fs.renameSync(part, target);
+          if (pushLog) pushLog(`[tunnel] downloaded cloudflared: ${target}`);
+          return resolve(target);
+        } catch {}
+      }
+      try { fs.unlinkSync(part); } catch {}
+      if (pushLog) pushLog(`[tunnel] cloudflared auto-download failed (code=${code}): ${errText.trim()}`);
+      resolve(null);
+    });
+  });
 }
 
 export function locateSsh() {
@@ -308,7 +369,12 @@ export function createTunnelManager({ config, onUpdate, onLog, log }) {
       fallbackUsed: false,
     });
 
-    const cfExe = locateCloudflared();
+    let cfExe = locateCloudflared(config.dataDir);
+    if (!cfExe && (requested === 'auto' || requested === 'cloudflare') && !process.argv.includes('--no-cf-download')) {
+      setState({ provider: 'cloudflare', error: null });
+      cfExe = await downloadCloudflaredCli(config.dataDir, log, pushLog);
+      if (runId !== activeRunId) return getState();
+    }
     const sshExe = locateSsh();
     let lastError = '未找到可用的隧道工具 (cloudflared 或 ssh)';
 
@@ -392,8 +458,8 @@ export function createTunnelManager({ config, onUpdate, onLog, log }) {
     stop,
     setManual,
     capabilities: () => ({
-      hasCloudflared: Boolean(locateCloudflared()),
-      cloudflaredPath: locateCloudflared(),
+      hasCloudflared: Boolean(locateCloudflared(config.dataDir)),
+      cloudflaredPath: locateCloudflared(config.dataDir),
       hasSsh: Boolean(locateSsh()),
     }),
   };

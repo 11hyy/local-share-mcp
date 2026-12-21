@@ -246,7 +246,7 @@ function shutdown(reason = 'signal') {
   else check();
 }
 
-const { app: adminApp, getStatusPayload } = createAdminServer({
+const { app: adminApp, getStatusPayload, adminToken } = createAdminServer({
   configManager,
   sandbox,
   oauthManager,
@@ -294,6 +294,17 @@ mcpServer = mcpApp.listen(config.port, '127.0.0.1', () => {
     console.log(` 口令文件 : ${config.tokenFile}`);
     console.log(' 提示     : 访问口令请在控制台查看/复制（默认不在日志中明文打印）。');
     console.log(line);
+
+    if (process.argv.includes('--ipc-ready')) {
+      process.stdout.write(
+        `@@LSM_READY@@ ${JSON.stringify({
+          port: config.port,
+          adminPort: config.adminPort,
+          adminToken,
+          version: APP_VERSION,
+        })}\n`
+      );
+    }
 
     if (!config.noOpen) {
       openBrowser(adminUrl);
