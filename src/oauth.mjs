@@ -326,8 +326,10 @@ export function createOAuthManager({ config, log, onEvent }) {
   function mountRoutes(app) {
     const protectedResourceMetadata = (req, res) => {
       const base = publicBase(req);
+      const m = /^\/\.well-known\/oauth-protected-resource(\/t\/[^/?#]+\/mcp)/i.exec(req.originalUrl || req.url || '');
+      const resourcePath = m ? m[1] : '/mcp';
       res.json({
-        resource: `${base}/mcp`,
+        resource: `${base}${resourcePath}`,
         authorization_servers: [base],
         scopes_supported: ['mcp'],
         bearer_methods_supported: ['header'],
@@ -360,8 +362,10 @@ export function createOAuthManager({ config, log, onEvent }) {
       [
         '/.well-known/oauth-authorization-server',
         '/.well-known/oauth-authorization-server/mcp',
+        '/.well-known/oauth-authorization-server/*splat',
         '/.well-known/openid-configuration',
         '/.well-known/openid-configuration/mcp',
+        '/.well-known/openid-configuration/*splat',
       ],
       asMetadata
     );

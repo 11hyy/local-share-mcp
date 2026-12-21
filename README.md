@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078d4?style=flat-square" />
-  <img alt="Version" src="https://img.shields.io/badge/version-3.1.0-22c58b?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-3.2.0-22c58b?style=flat-square" />
   <img alt="GUI" src="https://img.shields.io/badge/UI-Native%20WPF%20Harness-7c3aed?style=flat-square" />
   <img alt="Auth" src="https://img.shields.io/badge/OAuth%202.1-PKCE%20S256-f0a429?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-8b97a8?style=flat-square" />
@@ -64,6 +64,10 @@
 ## 核心能力与安全设计
 
 - **OAuth 2.1（Gemini 专用）**：RFC 9728 受保护资源元数据、RFC 8414 授权服务器元数据、RFC 7591 动态客户端注册、授权码 + PKCE（S256）、`refresh_token` 轮换（access 1h / refresh 30d）、吊销并持久化到 `oauth-state.json`。
+- **双层防窜目录隔离（v3.2.0 新增）**：
+  - **每任务专属硬隔离 URL（`/t/<taskId>/mcp`）**：在工作台点「复制专属 URL」，将不同对话分别绑定到不同任务的专属连接器，即使并发操作或切换任务也**绝不窜目录**；支持 RFC 9728 子路径元数据发现。
+  - **全局 `/mcp` 任务代次防呆锁（`taskEpoch` + `Mcp-Session-Id`）**：切换目录后会自动推进 `epoch`；旧会话若未先调用 `shared_info` / `list_files` 重新确认目录就直接写入，会被安全拦截并返回引导提示。也支持可选 `expected_epoch` 校验。
+- **连接自检（参考 `anthropics/claude-ai-mcp`）**：设置弹窗内置「连接自检」按钮，一键检测本地与公网 HTTPS 协议头、RFC 9728 元数据、`401 WWW-Authenticate` 质询及 WAF/502 异常，兼容 Google Gemini 桌面版与 `claude.ai` 自定义连接器。
 - **路径沙箱**：每次读写均通过 `path.resolve` + `fs.realpathSync` 双重校验，阻止 `..` 穿越与符号链接/联接逃逸，禁止删除根目录。
 - **9 个 MCP 工具**（默认只读，界面一键热切换读写）：
   - 只读：`shared_info`、`list_files`、`read_text_file`、`file_info`、`find_files`
@@ -100,7 +104,13 @@ npm run build
 
 ## English
 
-**Local Share MCP v3.1.0** is a **native Windows Harness-style desktop app** (`LocalShareMCP.exe`, no browser UI required) **dedicated to connecting Google Gemini Desktop custom MCP connectors** to sandboxed folders on your PC.
+**Local Share MCP v3.2.0** is a **native Windows Harness-style desktop app** (`LocalShareMCP.exe`, no browser UI required) **dedicated to connecting Google Gemini Desktop (and compatible `claude.ai` custom MCP connectors)** to sandboxed folders on your PC.
+
+Key additions in **v3.2.0** (aligned with the `modelcontextprotocol` Streamable HTTP spec, `anthropics/claude-ai-mcp`, and `cloudflare/workers-oauth-provider`):
+
+- **Hard-isolated per-task endpoints (`/t/<taskId>/mcp`)** with sub-path RFC 9728 metadata so concurrent conversations never mix folders or permissions.
+- **Task-epoch write guard (`taskEpoch` + `Mcp-Session-Id`)** on the global `/mcp` endpoint: after switching tasks, stale sessions are blocked from blind writes until they call `shared_info` or `list_files` (also supports optional `expected_epoch`).
+- **One-click connection diagnostics (`/api/diagnostics`)** validating local/public HTTPS scheme, RFC 9728 discovery, `401 WWW-Authenticate` challenges, and WAF/502 errors.
 
 It features a **2-stage desktop workflow**:
 

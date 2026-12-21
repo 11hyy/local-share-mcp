@@ -15,7 +15,7 @@ namespace LocalShareMCP
 {
     internal sealed class BackendHost : IDisposable
     {
-        public const string CoreVersion = "3.1.0";
+        public const string CoreVersion = "3.2.0";
         private const string EmbeddedResourceName = "LocalShareMCP.core.exe";
 
         private readonly JobObject _job;
@@ -390,6 +390,11 @@ namespace LocalShareMCP
             body["content"] = content ?? string.Empty;
             body["append"] = false;
             return SendJsonAsync(HttpMethod.Post, "/api/files/write", body);
+        }
+
+        public Task<Dictionary<string, object>> RunDiagnosticsAsync()
+        {
+            return SendJsonAsync(HttpMethod.Get, "/api/diagnostics", null);
         }
 
         public void Stop()

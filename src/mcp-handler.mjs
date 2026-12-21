@@ -85,36 +85,73 @@ function jsonText(obj) {
   };
 }
 
-export function createMcpServerInstance({ config, sandbox }) {
-  const allowWrite = Boolean(config.allowWrite);
+export function createMcpServerInstance({
+  root,
+  allowWrite,
+  maxReadBytes,
+  sandbox,
+  taskInfo = null,
+  epochInfo = null,
+  onAck = null,
+  checkWriteAllowed = null,
+}) {
+  const canWrite = Boolean(allowWrite);
   const server = new McpServer(
     { name: 'local-share', version: APP_VERSION },
     {
       instructions:
-        'Filesystem access to a folder explicitly shared by the user on their Windows PC. ' +
+        (taskInfo
+          ? `Hard-isolated filesystem access strictly bound to task "${taskInfo.name}" (${taskInfo.id}). `
+          : 'Filesystem access to a folder explicitly shared by the user on their Windows PC. ') +
         'All paths are relative to the shared folder root using forward slashes. ' +
         'Start with shared_info or list_files to discover contents.',
     }
   );
 
+  function blockedResult(reason) {
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              blocked: true,
+              reason,
+              currentRoot: root,
+              isolatedTask: taskInfo ? { id: taskInfo.id, name: taskInfo.name } : null,
+              taskEpoch: epochInfo ? epochInfo.id : null,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
+
   server.registerTool(
     'shared_info',
     {
       title: 'Shared folder info',
-      description: 'Show the shared folder root, whether writing is enabled, read size limit, and enabled tools.',
+      description: 'Show the shared folder root, task isolation binding, whether writing is enabled, read size limit, and enabled tools.',
       inputSchema: {},
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async () =>
-      jsonText({
-        root: config.root,
-        readOnly: !allowWrite,
-        maxReadBytes: config.maxReadBytes,
+    async () => {
+      if (typeof onAck === 'function') onAck();
+      return jsonText({
+        root,
+        readOnly: !canWrite,
+        maxReadBytes,
         pathStyle: 'forward slashes, relative to root',
-        tools: getToolCatalog(allowWrite)
+        isolatedTask: taskInfo ? { id: taskInfo.id, name: taskInfo.name } : null,
+        taskEpoch: epochInfo ? epochInfo.id : null,
+        tools: getToolCatalog(canWrite)
           .filter((t) => t.enabled)
           .map((t) => t.name),
-      })
+      });
+    }
   );
 
   server.registerTool(
@@ -129,11 +166,13 @@ export function createMcpServerInstance({ config, sandbox }) {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ path: p = '.', limit = 200 }) => {
+      if (typeof onAck === 'function') onAck();
       const data = sandbox.listFiles(p, limit);
       return jsonText({
         path: data.path,
         total: data.total,
         returned: data.returned,
+        taskEpoch: epochInfo ? epochInfo.id : null,
         entries: data.entries.map((e) => ({
           name: e.name,
           type: e.type,
@@ -195,7 +234,7 @@ export function createMcpServerInstance({ config, sandbox }) {
     }
   );
 
-  if (allowWrite) {
+  if (canWrite) {
     server.registerTool(
       'write_text_file',
       {
@@ -206,10 +245,15 @@ export function createMcpServerInstance({ config, sandbox }) {
           path: z.string().describe('File path relative to shared root'),
           content: z.string().describe('Text content to write'),
           append: z.boolean().optional().describe('Append instead of overwrite'),
+          expected_epoch: z.string().optional().describe('Optional taskEpoch guard from shared_info'),
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
-      async ({ path: p, content, append = false }) => jsonText(sandbox.writeTextFile(p, content, append))
+      async ({ path: p, content, append = false, expected_epoch }) => {
+        const block = typeof checkWriteAllowed === 'function' ? checkWriteAllowed(expected_epoch, 'write_text_file', p) : null;
+        if (block) return blockedResult(block);
+        return jsonText(sandbox.writeTextFile(p, content, append));
+      }
     );
 
     server.registerTool(
@@ -219,10 +263,15 @@ export function createMcpServerInstance({ config, sandbox }) {
         description: 'Create a directory (and missing parent directories) inside the shared folder.',
         inputSchema: {
           path: z.string().describe('Directory path relative to shared root'),
+          expected_epoch: z.string().optional().describe('Optional taskEpoch guard from shared_info'),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
-      async ({ path: p }) => jsonText(sandbox.makeDirectory(p))
+      async ({ path: p, expected_epoch }) => {
+        const block = typeof checkWriteAllowed === 'function' ? checkWriteAllowed(expected_epoch, 'make_directory', p) : null;
+        if (block) return blockedResult(block);
+        return jsonText(sandbox.makeDirectory(p));
+      }
     );
 
     server.registerTool(
@@ -233,10 +282,15 @@ export function createMcpServerInstance({ config, sandbox }) {
         inputSchema: {
           from: z.string().describe('Existing relative path inside shared root'),
           to: z.string().describe('New relative path inside shared root'),
+          expected_epoch: z.string().optional().describe('Optional taskEpoch guard from shared_info'),
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
-      async ({ from, to }) => jsonText(sandbox.moveFile(from, to))
+      async ({ from, to, expected_epoch }) => {
+        const block = typeof checkWriteAllowed === 'function' ? checkWriteAllowed(expected_epoch, 'move_file', `${from} -> ${to}`) : null;
+        if (block) return blockedResult(block);
+        return jsonText(sandbox.moveFile(from, to));
+      }
     );
 
     server.registerTool(
@@ -247,10 +301,15 @@ export function createMcpServerInstance({ config, sandbox }) {
         inputSchema: {
           path: z.string().describe('Relative path to delete inside shared root'),
           recursive: z.boolean().optional().describe('Allow deleting non-empty directories (default false)'),
+          expected_epoch: z.string().optional().describe('Optional taskEpoch guard from shared_info'),
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
-      async ({ path: p, recursive = false }) => jsonText(sandbox.deleteFile(p, recursive))
+      async ({ path: p, recursive = false, expected_epoch }) => {
+        const block = typeof checkWriteAllowed === 'function' ? checkWriteAllowed(expected_epoch, 'delete_file', p) : null;
+        if (block) return blockedResult(block);
+        return jsonText(sandbox.deleteFile(p, recursive));
+      }
     );
   }
 

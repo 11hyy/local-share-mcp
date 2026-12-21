@@ -203,6 +203,9 @@ export function createAdminServer({
   oauthManager,
   tunnelManager,
   activityLog,
+  syncTaskStore,
+  getEpochInfo,
+  bumpEpoch,
   stats,
   startedAt,
   sseClients,
@@ -287,6 +290,7 @@ export function createAdminServer({
       tunnel: tunnelManager.getState(),
       oauthCounts: oauthManager.getCounts(),
       stats: { ...stats },
+      epoch: typeof getEpochInfo === 'function' ? getEpochInfo() : null,
       antigravity: readAntigravityStatus(config),
       tools: getToolCatalog(config.allowWrite),
     };
@@ -409,6 +413,9 @@ export function createAdminServer({
       const prevRoot = config.root;
       const prevWrite = config.allowWrite;
       const res = updateSettings(req.body || {});
+      if (prevRoot !== config.root && typeof bumpEpoch === 'function') {
+        bumpEpoch(`root-changed:${config.root}`);
+      }
       const status = getStatusPayload();
       if (activityLog && (prevRoot !== config.root || prevWrite !== config.allowWrite)) {
         const parts = [];
@@ -456,7 +463,84 @@ export function createAdminServer({
     '/api/tasks',
     wrap((req) => {
       const saved = writeTasks(req.body?.tasks || []);
+      if (typeof syncTaskStore === 'function') syncTaskStore(saved);
       return { tasks: saved };
+    })
+  );
+
+  // --- OAuth & Tunnel Self-Check Diagnostics (inspired by claude-ai-mcp / RFC 9728) ---
+  app.get(
+    '/api/diagnostics',
+    wrap(async () => {
+      const checks = [];
+      const addCheck = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail: String(detail || '') });
+      const localBase = `http://127.0.0.1:${config.port}`;
+
+      try {
+        const r = await fetch(`${localBase}/health`, { signal: AbortSignal.timeout(4000) });
+        addCheck('本地 /health', r.ok, `HTTP ${r.status}`);
+      } catch (e) {
+        addCheck('本地 /health', false, e?.message || String(e));
+      }
+
+      try {
+        const r = await fetch(`${localBase}/.well-known/oauth-protected-resource/mcp`, { signal: AbortSignal.timeout(4000) });
+        const j = await r.json();
+        addCheck('本地 RFC 9728 元数据', r.ok && Boolean(j.resource), j.resource || `HTTP ${r.status}`);
+      } catch (e) {
+        addCheck('本地 RFC 9728 元数据', false, e?.message || String(e));
+      }
+
+      try {
+        const r = await fetch(`${localBase}/mcp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+          signal: AbortSignal.timeout(4000),
+        });
+        const www = r.headers.get('www-authenticate') || '';
+        addCheck('本地 401 OAuth 质询', r.status === 401 && /resource_metadata=/i.test(www), `HTTP ${r.status}`);
+      } catch (e) {
+        addCheck('本地 401 OAuth 质询', false, e?.message || String(e));
+      }
+
+      const tun = tunnelManager.getState();
+      if (tun.status === 'connected' && tun.publicUrl) {
+        const pub = tun.publicUrl;
+        try {
+          const r = await fetch(`${pub}/.well-known/oauth-protected-resource/mcp`, { signal: AbortSignal.timeout(8000) });
+          const txt = await r.text();
+          let okScheme = false;
+          let detail = `HTTP ${r.status}`;
+          if (r.ok) {
+            try {
+              const j = JSON.parse(txt);
+              okScheme = typeof j.resource === 'string' && j.resource.startsWith('https://');
+              detail = okScheme ? `HTTPS 正常 · ${j.resource}` : `警告：非 HTTPS (${j.resource})`;
+            } catch {
+              detail = '返回非 JSON（可能被 WAF / 拦截页劫持）';
+            }
+          } else if (r.status === 403) {
+            detail = 'HTTP 403（可能被 Cloudflare WAF / Bot 规则拦截）';
+          } else if (r.status === 502) {
+            detail = 'HTTP 502（隧道已断开或过期）';
+          }
+          addCheck('公网 RFC 9728 (Gemini / Claude)', r.ok && okScheme, detail);
+        } catch (e) {
+          addCheck('公网 RFC 9728 (Gemini / Claude)', false, e?.message || String(e));
+        }
+      } else {
+        addCheck('公网隧道探活', false, '当前未连接公网隧道');
+      }
+
+      const ep = typeof getEpochInfo === 'function' ? getEpochInfo() : null;
+      addCheck(
+        '防窜目录保护',
+        true,
+        ep ? `Epoch ${ep.id} · ${ep.guardActive ? '防呆锁激活中' : '首次目录待命'} · 已拦截 ${ep.blockedWrites} 次` : '就绪'
+      );
+
+      return { checks, allOk: checks.every((c) => c.ok) };
     })
   );
 

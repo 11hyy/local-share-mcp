@@ -61,6 +61,9 @@ namespace LocalShareMCP
         private int _toolCalls;
 
         private string _currentPublicUrl = string.Empty;
+        private string _currentEpochId = string.Empty;
+        private bool _epochGuardActive;
+        private int _blockedWrites;
         private string _currentToken = string.Empty;
         private string _currentRoot = string.Empty;
         private bool _currentAllowWrite;
@@ -153,6 +156,7 @@ namespace LocalShareMCP
         private TextBlock _hStripTools;
         private TextBlock _hStripClients;
         private TextBlock _hStripCalls;
+        private TextBlock _hStripEpoch;
         private StackPanel _hFilterRow;
         private ScrollViewer _hTimelineScroll;
         private StackPanel _hTimelinePanel;
@@ -873,18 +877,22 @@ namespace LocalShareMCP
             sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _hStripTunnel = new TextBlock { Text = "隧道检测中...", FontSize = 11.5, Foreground = InkSecondary, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
             _hStripTunnel.ToolTip = "点击复制 Gemini HTTPS 地址";
             _hStripTunnel.MouseLeftButtonUp += delegate { CopyUrlWithFlash(); };
-            _hStripTools = new TextBlock { Text = "工具 9/9", FontSize = 11.5, Foreground = Emerald, FontWeight = FontWeights.SemiBold, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            _hStripClients = new TextBlock { Text = "授权 0", FontSize = 11.5, Foreground = InkMuted, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            _hStripCalls = new TextBlock { Text = "调用 0", FontSize = 11.5, Foreground = InkMuted, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _hStripTools = new TextBlock { Text = "工具 9/9", FontSize = 11.5, Foreground = Emerald, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _hStripEpoch = new TextBlock { Text = "防呆锁 就绪", FontSize = 11, Foreground = Indigo, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "切换目录后自动拦截未重新确认目录的过期写入" };
+            _hStripClients = new TextBlock { Text = "授权 0", FontSize = 11.5, Foreground = InkMuted, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _hStripCalls = new TextBlock { Text = "调用 0", FontSize = 11.5, Foreground = InkMuted, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(_hStripTunnel, 0);
             Grid.SetColumn(_hStripTools, 1);
-            Grid.SetColumn(_hStripClients, 2);
-            Grid.SetColumn(_hStripCalls, 3);
+            Grid.SetColumn(_hStripEpoch, 2);
+            Grid.SetColumn(_hStripClients, 3);
+            Grid.SetColumn(_hStripCalls, 4);
             sGrid.Children.Add(_hStripTunnel);
             sGrid.Children.Add(_hStripTools);
+            sGrid.Children.Add(_hStripEpoch);
             sGrid.Children.Add(_hStripClients);
             sGrid.Children.Add(_hStripCalls);
             strip.Child = sGrid;
@@ -902,10 +910,17 @@ namespace LocalShareMCP
             AddFilterButton("授权与任务", "system_auth");
             Grid.SetColumn(_hFilterRow, 0);
             fBar.Children.Add(_hFilterRow);
+            StackPanel fRight = new StackPanel { Orientation = Orientation.Horizontal };
+            Button isoUrlBtn = MakeBtn("复制专属 URL", Freeze(22, 46, 78), Cerulean, Cerulean, 24, 11, 9);
+            isoUrlBtn.Margin = new Thickness(0, 0, 6, 0);
+            isoUrlBtn.ToolTip = "复制仅绑定当前任务的硬隔离地址 /t/<taskId>/mcp（多对话绝不窜目录）";
+            isoUrlBtn.Click += delegate { CopyDedicatedTaskUrl(); };
             Button restartSmall = MakeBtn("重启隧道", BgCard, BorderSubtle, InkMuted, 24, 11, 9);
             restartSmall.Click += async delegate { await RestartTunnelAsync(false); };
-            Grid.SetColumn(restartSmall, 1);
-            fBar.Children.Add(restartSmall);
+            fRight.Children.Add(isoUrlBtn);
+            fRight.Children.Add(restartSmall);
+            Grid.SetColumn(fRight, 1);
+            fBar.Children.Add(fRight);
             Grid.SetRow(fBar, 2);
             centerGrid.Children.Add(fBar);
 
@@ -1180,12 +1195,16 @@ namespace LocalShareMCP
             revBtn.Margin = new Thickness(0, 0, 8, 0);
             revBtn.Click += async delegate { await RevokeAllAsync(); };
             Button agyBtn = MakeBtn("写入 Antigravity 配置", BgInset, BorderSubtle, InkSecondary, 28, 11.5, 10);
-            agyBtn.Margin = new Thickness(0, 0, 10, 0);
+            agyBtn.Margin = new Thickness(0, 0, 8, 0);
             agyBtn.Click += async delegate { await SafeCallAsync(delegate { return _backend.ApplyAntigravityAsync(); }, "已写入 Antigravity mcp_config.json（已自动备份）"); };
+            Button diagBtn = MakeBtn("连接自检", Freeze(22, 46, 78), Cerulean, Cerulean, 28, 11.5, 10);
+            diagBtn.Margin = new Thickness(0, 0, 10, 0);
+            diagBtn.Click += async delegate { await RunDiagnosticsAsync(); };
             _sOauthSummary = new TextBlock { FontSize = 11, Foreground = InkMuted, VerticalAlignment = VerticalAlignment.Center };
             act.Children.Add(regenBtn);
             act.Children.Add(revBtn);
             act.Children.Add(agyBtn);
+            act.Children.Add(diagBtn);
             act.Children.Add(_sOauthSummary);
             stack.Children.Add(act);
 
@@ -1442,6 +1461,14 @@ namespace LocalShareMCP
                     SwitchView(true);
                     ShowToast("✓ 检测到 Gemini 已授权连接，已自动进入任务工作台", Emerald);
                 }
+            }
+
+            if (st.ContainsKey("epoch") && st["epoch"] is Dictionary<string, object>)
+            {
+                Dictionary<string, object> ep = (Dictionary<string, object>)st["epoch"];
+                _currentEpochId = ep.ContainsKey("id") ? Convert.ToString(ep["id"]) : string.Empty;
+                _epochGuardActive = ep.ContainsKey("guardActive") && Convert.ToBoolean(ep["guardActive"]);
+                _blockedWrites = ep.ContainsKey("blockedWrites") ? Convert.ToInt32(ep["blockedWrites"]) : 0;
             }
 
             if (st.ContainsKey("stats") && st["stats"] is Dictionary<string, object>)
@@ -1854,6 +1881,21 @@ namespace LocalShareMCP
             _hStripTunnel.Foreground = _lastTunnelStatus == "connected" ? (_lastTunnelProvider == "localhost.run" ? Amber : Cerulean) : Coral;
             _hStripTools.Text = string.Format("工具 {0}/9 ({1})", _enabledTools.Count, _currentAllowWrite ? "读写" : "只读");
             _hStripTools.Foreground = _currentAllowWrite ? Emerald : Amber;
+            if (_blockedWrites > 0)
+            {
+                _hStripEpoch.Text = string.Format("防呆锁 已拦截 {0}", _blockedWrites);
+                _hStripEpoch.Foreground = Amber;
+            }
+            else if (_epochGuardActive)
+            {
+                _hStripEpoch.Text = "防呆锁 激活中";
+                _hStripEpoch.Foreground = Emerald;
+            }
+            else
+            {
+                _hStripEpoch.Text = "防呆锁 就绪";
+                _hStripEpoch.Foreground = Indigo;
+            }
             _hStripClients.Text = "授权 " + _oauthClientsCount;
             _hStripCalls.Text = "调用 " + _toolCalls;
 
@@ -2163,12 +2205,66 @@ namespace LocalShareMCP
             catch { }
         }
 
+        private void CopyDedicatedTaskUrl()
+        {
+            TaskWorkspace active = GetActiveTask();
+            if (active == null)
+            {
+                ShowToast("请先在左侧选择或新建一个任务", Amber);
+                return;
+            }
+            if (string.IsNullOrEmpty(_currentPublicUrl))
+            {
+                ShowToast("公网地址尚未就绪，请稍等几秒", Amber);
+                return;
+            }
+            string basePub = _currentPublicUrl.EndsWith("/mcp")
+                ? _currentPublicUrl.Substring(0, _currentPublicUrl.Length - 4)
+                : _currentPublicUrl.TrimEnd('/');
+            string dedicated = basePub + "/t/" + Uri.EscapeDataString(active.Id) + "/mcp";
+            try
+            {
+                System.Windows.Clipboard.SetText(dedicated);
+                ShowToast(string.Format("✓ 已复制「{0}」专属防窜目录 URL", active.Name), Emerald);
+            }
+            catch { }
+        }
+
+        private async Task RunDiagnosticsAsync()
+        {
+            try
+            {
+                _sLogBox.Text = "正在执行本地与公网 OAuth 2.1 / RFC 9728 / 防窜目录自检...\r\n";
+                Dictionary<string, object> res = await _backend.RunDiagnosticsAsync();
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("=== 连接自检报告 (Gemini / Claude OAuth 2.1) ===");
+                if (res.ContainsKey("checks") && res["checks"] is System.Collections.IEnumerable && !(res["checks"] is string))
+                {
+                    foreach (object item in (System.Collections.IEnumerable)res["checks"])
+                    {
+                        Dictionary<string, object> c = item as Dictionary<string, object>;
+                        if (c == null) continue;
+                        bool ok = c.ContainsKey("ok") && Convert.ToBoolean(c["ok"]);
+                        sb.AppendLine(string.Format("[{0}] {1} — {2}", ok ? "PASS" : "FAIL", c["name"], c["detail"]));
+                    }
+                }
+                _sLogBox.Text = sb.ToString();
+                bool allOk = res.ContainsKey("allOk") && Convert.ToBoolean(res["allOk"]);
+                ShowToast(allOk ? "✓ 全部自检项通过" : "⚠ 部分自检项未通过，请查看报告", allOk ? Emerald : Amber);
+            }
+            catch (Exception ex)
+            {
+                _sLogBox.Text = "自检失败: " + ex.Message;
+            }
+        }
+
         private void CopyTaskPrompt()
         {
             TaskWorkspace active = GetActiveTask();
             string name = active != null ? active.Name : "当前共享目录";
             string perm = _currentAllowWrite ? "已开启读写权限（可创建/编辑/移动/删除文件）" : "当前为只读模式";
-            string prompt = string.Format("我已通过本地 MCP 挂载任务「{0}」（{1}）。请先调用 shared_info 和 list_files 查看目录内容，再开始处理我的任务。", name, perm);
+            string epNote = string.IsNullOrEmpty(_currentEpochId) ? string.Empty : string.Format("，当前 epoch={0}", _currentEpochId);
+            string prompt = string.Format("我已通过本地 MCP 挂载任务「{0}」（{1}{2}）。请先调用 shared_info 和 list_files 确认当前目录内容，再开始处理我的任务。", name, perm, epNote);
             try
             {
                 System.Windows.Clipboard.SetText(prompt);

@@ -55,9 +55,71 @@ const stats = {
   totalRequests: 0,
   toolCalls: 0,
   authFailures: 0,
+  blockedWrites: 0,
   lastCallAt: null,
   lastTool: null,
 };
+
+// ---------- Task store + epoch write guard (prevents cross-conversation folder mix-ups) ----------
+const tasksFilePath = `${config.dataDir}${process.platform === 'win32' ? '\\' : '/'}tasks.json`;
+const taskStore = new Map();
+function reloadTaskStoreFromDisk() {
+  taskStore.clear();
+  try {
+    if (fs.existsSync(tasksFilePath)) {
+      const raw = fs.readFileSync(tasksFilePath, 'utf8').replace(/^\uFEFF/, '');
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        for (const t of list) {
+          if (t && t.id && t.folder) {
+            taskStore.set(String(t.id), {
+              id: String(t.id),
+              name: String(t.name || t.id),
+              folder: String(t.folder),
+              allowWrite: Boolean(t.allowWrite),
+            });
+          }
+        }
+      }
+    }
+  } catch {}
+}
+reloadTaskStoreFromDisk();
+
+function syncTaskStore(list) {
+  taskStore.clear();
+  for (const t of list) {
+    if (t && t.id && t.folder) {
+      taskStore.set(String(t.id), {
+        id: String(t.id),
+        name: String(t.name || t.id),
+        folder: String(t.folder),
+        allowWrite: Boolean(t.allowWrite),
+      });
+    }
+  }
+}
+
+let taskEpochNumber = 1;
+let taskEpochId = `ep_1_${crypto.randomBytes(2).toString('hex')}`;
+const epochAcks = new Map(); // clientKey -> acknowledged taskEpochNumber
+
+function getEpochInfo() {
+  return {
+    number: taskEpochNumber,
+    id: taskEpochId,
+    guardActive: taskEpochNumber >= 2,
+    blockedWrites: stats.blockedWrites,
+  };
+}
+
+function bumpEpoch(reason = 'root-changed') {
+  taskEpochNumber++;
+  taskEpochId = `ep_${taskEpochNumber}_${crypto.randomBytes(2).toString('hex')}`;
+  epochAcks.clear();
+  log(`task epoch bumped -> ${taskEpochId} (${reason})`);
+  return getEpochInfo();
+}
 
 const activityLog = createActivityLog(200);
 activityLog.push({
@@ -129,33 +191,53 @@ mcpApp.get('/health', (_req, res) =>
   })
 );
 
-mcpApp.use('/mcp', (req, res, next) => {
-  if (!authorized(req)) {
-    stats.authFailures++;
-    const base = publicBase(req);
-    log('401', req.method, req.ip);
-    res
-      .status(401)
-      .set(
-        'WWW-Authenticate',
-        `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`
-      )
-      .json({
-        jsonrpc: '2.0',
-        error: { code: -32001, message: 'Unauthorized: OAuth bearer token required' },
-        id: null,
-      });
-    return;
+function clientIdentityKey(req) {
+  const sid = req.headers['mcp-session-id'];
+  if (typeof sid === 'string' && sid.trim()) {
+    return `sid:${sid.trim().slice(0, 128)}`;
   }
-  next();
-});
+  const tok = bearerFrom(req);
+  if (tok) {
+    return `tok:${crypto.createHash('sha256').update(tok).digest('hex').slice(0, 12)}`;
+  }
+  return `ip:${req.ip || 'unknown'}`;
+}
 
-mcpApp.post('/mcp', async (req, res) => {
+function requireMcpAuth(resourcePath) {
+  return (req, res, next) => {
+    if (!authorized(req)) {
+      stats.authFailures++;
+      const base = publicBase(req);
+      log('401', req.method, resourcePath, req.ip);
+      res
+        .status(401)
+        .set(
+          'WWW-Authenticate',
+          `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${resourcePath}"`
+        )
+        .json({
+          jsonrpc: '2.0',
+          error: { code: -32001, message: 'Unauthorized: OAuth bearer token required' },
+          id: null,
+        });
+      return;
+    }
+    next();
+  };
+}
+
+async function handleMcpRequest(req, res, { root, allowWrite, taskInfo = null }) {
   const rpc = req.body;
   const method = rpc?.method || (Array.isArray(rpc) ? 'batch' : '?');
   const toolName = method === 'tools/call' ? rpc?.params?.name || '?' : null;
   const rpcId = rpc?.id;
   const t0 = Date.now();
+  const cKey = clientIdentityKey(req);
+  const sidHeader = req.headers['mcp-session-id'];
+  if (typeof sidHeader === 'string' && sidHeader.trim()) {
+    res.set('Mcp-Session-Id', sidHeader.trim());
+  }
+
   stats.totalRequests++;
   if (toolName) {
     stats.toolCalls++;
@@ -163,8 +245,62 @@ mcpApp.post('/mcp', async (req, res) => {
   }
   stats.lastCallAt = new Date().toISOString();
 
+  let targetRoot;
   try {
-    const server = createMcpServerInstance({ config, sandbox });
+    targetRoot = fs.realpathSync(root);
+  } catch (e) {
+    return res.status(400).json({
+      jsonrpc: '2.0',
+      error: { code: -32000, message: `Task folder unavailable: ${e?.message || e}` },
+      id: rpcId ?? null,
+    });
+  }
+
+  const reqSandbox = taskInfo
+    ? createSandbox(() => targetRoot, () => config.maxReadBytes)
+    : sandbox;
+  const currentEpoch = getEpochInfo();
+  const scopeLabel = taskInfo ? `[${taskInfo.name}] ` : '';
+
+  const onAck = () => {
+    if (!taskInfo) epochAcks.set(cKey, taskEpochNumber);
+  };
+
+  const checkWriteAllowed = (expectedEpoch, writeTool, targetDesc) => {
+    if (expectedEpoch && expectedEpoch !== currentEpoch.id) {
+      stats.blockedWrites++;
+      activityLog.push({
+        kind: 'system',
+        title: `${scopeLabel}防呆锁已拦截过期写入`,
+        detail: `${writeTool} (${targetDesc}) · 期望 ${expectedEpoch} ≠ 当前 ${currentEpoch.id}`,
+        isError: true,
+      });
+      return `Safety lock: expected_epoch "${expectedEpoch}" does not match current epoch "${currentEpoch.id}". Call shared_info or list_files first to verify the target directory.`;
+    }
+    if (!taskInfo && taskEpochNumber >= 2 && epochAcks.get(cKey) !== taskEpochNumber) {
+      stats.blockedWrites++;
+      activityLog.push({
+        kind: 'system',
+        title: `防呆锁已拦截跨任务盲写`,
+        detail: `${writeTool} (${targetDesc}) · 目录已切换至 ${targetRoot}，等待该会话调用 shared_info / list_files 确认`,
+        isError: true,
+      });
+      return `Safety lock: the active shared folder changed (current root: "${targetRoot}", epoch: "${currentEpoch.id}"). Call shared_info or list_files first to verify you are editing the right folder before retrying ${writeTool}.`;
+    }
+    return null;
+  };
+
+  try {
+    const server = createMcpServerInstance({
+      root: targetRoot,
+      allowWrite,
+      maxReadBytes: config.maxReadBytes,
+      sandbox: reqSandbox,
+      taskInfo,
+      epochInfo: currentEpoch,
+      onAck,
+      checkWriteAllowed,
+    });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -176,11 +312,11 @@ mcpApp.post('/mcp', async (req, res) => {
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
     const durationMs = Date.now() - t0;
-    log('200', method, toolName || '', rpcId ?? '', `${durationMs}ms`);
+    log('200', scopeLabel + method, toolName || '', rpcId ?? '', `${durationMs}ms`);
     const summary = toolName ? activityLog.summarizeArgs(toolName, rpc?.params?.arguments) : '';
     activityLog.push({
       kind: activityLog.classifyTool(toolName, method),
-      title: toolName ? `调用工具 ${toolName}` : `MCP ${method}`,
+      title: toolName ? `${scopeLabel}调用工具 ${toolName}` : `${scopeLabel}MCP ${method}`,
       detail: summary || (toolName ? '根目录' : ''),
       tool: toolName,
       method,
@@ -190,6 +326,7 @@ mcpApp.post('/mcp', async (req, res) => {
     broadcast('mcp', {
       method,
       tool: toolName,
+      taskId: taskInfo ? taskInfo.id : null,
       status: 200,
       durationMs,
       ts: new Date().toISOString(),
@@ -200,10 +337,11 @@ mcpApp.post('/mcp', async (req, res) => {
     });
   } catch (err) {
     const durationMs = Date.now() - t0;
-    log('500', method, toolName || '', rpcId ?? '', err?.message || err);
+    log('500', scopeLabel + method, toolName || '', rpcId ?? '', err?.message || err);
     broadcast('mcp', {
       method,
       tool: toolName,
+      taskId: taskInfo ? taskInfo.id : null,
       status: 500,
       durationMs,
       ts: new Date().toISOString(),
@@ -220,10 +358,42 @@ mcpApp.post('/mcp', async (req, res) => {
       });
     }
   }
-});
+}
 
+// Global MCP endpoint (single-connector mode, protected by task-epoch write guard after switching tasks)
+mcpApp.use('/mcp', requireMcpAuth('/mcp'));
+mcpApp.post('/mcp', (req, res) =>
+  handleMcpRequest(req, res, { root: config.root, allowWrite: config.allowWrite, taskInfo: null })
+);
 mcpApp.all('/mcp', (req, res) => {
   log('405', req.method);
+  res.status(405).set('Allow', 'POST').json({
+    jsonrpc: '2.0',
+    error: {
+      code: -32000,
+      message: 'Method not allowed: this endpoint is stateless Streamable HTTP, use POST',
+    },
+    id: null,
+  });
+});
+
+// Per-task hard-isolated MCP endpoints: /t/:taskId/mcp (NEVER affected by switching tasks in GUI!)
+mcpApp.use('/t/:taskId/mcp', (req, res, next) =>
+  requireMcpAuth(`/t/${encodeURIComponent(req.params.taskId)}/mcp`)(req, res, next)
+);
+mcpApp.post('/t/:taskId/mcp', (req, res) => {
+  const task = taskStore.get(String(req.params.taskId));
+  if (!task) {
+    return res.status(404).json({
+      jsonrpc: '2.0',
+      error: { code: -32004, message: `Unknown taskId: ${req.params.taskId}` },
+      id: req.body?.id ?? null,
+    });
+  }
+  return handleMcpRequest(req, res, { root: task.folder, allowWrite: task.allowWrite, taskInfo: task });
+});
+mcpApp.all('/t/:taskId/mcp', (req, res) => {
+  log('405', req.method, `/t/${req.params.taskId}/mcp`);
   res.status(405).set('Allow', 'POST').json({
     jsonrpc: '2.0',
     error: {
@@ -281,6 +451,9 @@ const { app: adminApp, getStatusPayload, adminToken } = createAdminServer({
   oauthManager,
   tunnelManager,
   activityLog,
+  syncTaskStore,
+  getEpochInfo,
+  bumpEpoch,
   stats,
   startedAt,
   sseClients,
