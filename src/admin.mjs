@@ -202,6 +202,7 @@ export function createAdminServer({
   sandbox,
   oauthManager,
   tunnelManager,
+  activityLog,
   stats,
   startedAt,
   sseClients,
@@ -210,6 +211,34 @@ export function createAdminServer({
   log,
 }) {
   const { state: config, regenerateToken, updateSettings } = configManager;
+  const tasksFile = path.join(config.dataDir, 'tasks.json');
+
+  function readTasks() {
+    try {
+      if (fs.existsSync(tasksFile)) {
+        const raw = fs.readFileSync(tasksFile, 'utf8').replace(/^\uFEFF/, '');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  }
+
+  function writeTasks(list) {
+    const clean = (Array.isArray(list) ? list : []).slice(0, 100).map((t) => ({
+      id: String(t.id || '').slice(0, 64),
+      name: String(t.name || '未命名任务').slice(0, 80),
+      folder: String(t.folder || config.root),
+      allowWrite: Boolean(t.allowWrite),
+      createdAt: String(t.createdAt || new Date().toISOString()),
+      lastActiveAt: String(t.lastActiveAt || new Date().toISOString()),
+    }));
+    fs.mkdirSync(path.dirname(tasksFile), { recursive: true });
+    const tmp = `${tasksFile}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(clean, null, 2), 'utf8');
+    fs.renameSync(tmp, tasksFile);
+    return clean;
+  }
   const adminToken = crypto.randomBytes(32).toString('hex');
   const app = express();
   app.disable('x-powered-by');
@@ -377,11 +406,57 @@ export function createAdminServer({
   app.post(
     '/api/config',
     wrap((req) => {
+      const prevRoot = config.root;
+      const prevWrite = config.allowWrite;
       const res = updateSettings(req.body || {});
       const status = getStatusPayload();
+      if (activityLog && (prevRoot !== config.root || prevWrite !== config.allowWrite)) {
+        const parts = [];
+        if (prevRoot !== config.root) parts.push(`挂载目录 → ${config.root}`);
+        if (prevWrite !== config.allowWrite) {
+          parts.push(config.allowWrite ? '已自动开启读写权限（9 工具）' : '已切换为只读浏览（5 工具）');
+        }
+        activityLog.push({
+          kind: 'system',
+          title: '工作区与权限已更新',
+          detail: parts.join(' · '),
+        });
+      }
       broadcast('status', status);
       log(`admin updated config: root=${config.root} write=${config.allowWrite} maxRead=${config.maxReadBytes}`);
       return { restartRequired: res.restartRequired, status };
+    })
+  );
+
+  // --- Harness Activity & Persistent Tasks ---
+  app.get(
+    '/api/activity',
+    wrap((req) => {
+      if (!activityLog) return { latestId: 0, entries: [] };
+      return activityLog.list(req.query.since || 0, req.query.limit || 100);
+    })
+  );
+
+  app.post(
+    '/api/activity/note',
+    wrap((req) => {
+      if (!activityLog) return {};
+      const entry = activityLog.push({
+        kind: String(req.body?.kind || 'system'),
+        title: String(req.body?.title || '任务事件'),
+        detail: String(req.body?.detail || ''),
+      });
+      return { entry };
+    })
+  );
+
+  app.get('/api/tasks', wrap(() => ({ tasks: readTasks() })));
+
+  app.post(
+    '/api/tasks',
+    wrap((req) => {
+      const saved = writeTasks(req.body?.tasks || []);
+      return { tasks: saved };
     })
   );
 

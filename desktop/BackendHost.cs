@@ -15,7 +15,7 @@ namespace LocalShareMCP
 {
     internal sealed class BackendHost : IDisposable
     {
-        public const string CoreVersion = "3.0.0";
+        public const string CoreVersion = "3.1.0";
         private const string EmbeddedResourceName = "LocalShareMCP.core.exe";
 
         private readonly JobObject _job;
@@ -320,9 +320,9 @@ namespace LocalShareMCP
                 "/api/logs?source=" + Uri.EscapeDataString(source) + "&lines=" + lines,
                 null).ConfigureAwait(false);
             List<string> list = new List<string>();
-            if (res.ContainsKey("lines") && res["lines"] is object[])
+            if (res.ContainsKey("lines") && res["lines"] is System.Collections.IEnumerable && !(res["lines"] is string))
             {
-                foreach (object item in (object[])res["lines"])
+                foreach (object item in (System.Collections.IEnumerable)res["lines"])
                 {
                     list.Add(Convert.ToString(item));
                 }
@@ -345,6 +345,51 @@ namespace LocalShareMCP
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["target"] = target;
             return SendJsonAsync(HttpMethod.Post, "/api/server/open-folder", body);
+        }
+
+        public Task<Dictionary<string, object>> GetActivityAsync(int sinceId, int limit)
+        {
+            return SendJsonAsync(HttpMethod.Get, "/api/activity?since=" + sinceId + "&limit=" + limit, null);
+        }
+
+        public Task<Dictionary<string, object>> PushActivityNoteAsync(string kind, string title, string detail)
+        {
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["kind"] = kind ?? "system";
+            body["title"] = title ?? "任务事件";
+            body["detail"] = detail ?? string.Empty;
+            return SendJsonAsync(HttpMethod.Post, "/api/activity/note", body);
+        }
+
+        public Task<Dictionary<string, object>> GetTasksAsync()
+        {
+            return SendJsonAsync(HttpMethod.Get, "/api/tasks", null);
+        }
+
+        public Task<Dictionary<string, object>> SaveTasksAsync(List<Dictionary<string, object>> tasks)
+        {
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["tasks"] = tasks;
+            return SendJsonAsync(HttpMethod.Post, "/api/tasks", body);
+        }
+
+        public Task<Dictionary<string, object>> ListFilesAsync(string relPath)
+        {
+            return SendJsonAsync(HttpMethod.Get, "/api/files?path=" + Uri.EscapeDataString(relPath ?? ".") + "&limit=200", null);
+        }
+
+        public Task<Dictionary<string, object>> ReadFilePreviewAsync(string relPath)
+        {
+            return SendJsonAsync(HttpMethod.Get, "/api/files/read?path=" + Uri.EscapeDataString(relPath ?? string.Empty) + "&maxBytes=24000", null);
+        }
+
+        public Task<Dictionary<string, object>> WriteFileAsync(string relPath, string content)
+        {
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["path"] = relPath;
+            body["content"] = content ?? string.Empty;
+            body["append"] = false;
+            return SendJsonAsync(HttpMethod.Post, "/api/files/write", body);
         }
 
         public void Stop()

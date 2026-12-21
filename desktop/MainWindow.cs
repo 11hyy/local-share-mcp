@@ -18,7 +18,6 @@ using Brushes = System.Windows.Media.Brushes;
 using Button = System.Windows.Controls.Button;
 using Color = System.Windows.Media.Color;
 using ComboBox = System.Windows.Controls.ComboBox;
-using Control = System.Windows.Controls.Control;
 using Cursors = System.Windows.Input.Cursors;
 using FontFamily = System.Windows.Media.FontFamily;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
@@ -33,24 +32,34 @@ namespace LocalShareMCP
 {
     internal sealed class MainWindow : Window
     {
-        // DWM attributes for Windows 10/11 dark titlebar & rounded corners
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
         private readonly string _dataDir;
+        private readonly bool _startInHarness;
         private readonly BackendHost _backend;
         private readonly CancellationTokenSource _lifetimeCts = new CancellationTokenSource();
         private readonly DispatcherTimer _pollTimer;
-        private readonly DispatcherTimer _copyResetTimerUrl;
-        private readonly DispatcherTimer _copyResetTimerToken;
         private readonly NotifyIcon _trayIcon;
         private readonly Icon _appIcon;
 
         private bool _isExiting;
         private bool _balloonShown;
-        private bool _drawerOpen;
+        private bool _inHarnessMode;
+        private bool _hasAutoEnteredHarness;
+        private bool _settingsModalOpen;
         private bool _tokenVisible;
         private bool _isBusyStarting;
+        private bool _updatingControls;
+
+        private int _baselineRequests = -1;
+        private int _baselineAccessTokens = -1;
+        private int _lastActivityId;
+        private int _oauthClientsCount;
+        private int _oauthRefreshCount;
+        private int _totalRequests;
+        private int _toolCalls;
+
         private string _currentPublicUrl = string.Empty;
         private string _currentToken = string.Empty;
         private string _currentRoot = string.Empty;
@@ -58,18 +67,35 @@ namespace LocalShareMCP
         private string _currentProvider = "auto";
         private string _currentCfPath = string.Empty;
         private string _lastTunnelStatus = string.Empty;
-        private bool _updatingControls;
+        private string _lastTunnelProvider = string.Empty;
+        private string _activeTaskId = string.Empty;
+        private string _activeFilter = "all";
+        private string _inspectorRelPath = ".";
+        private string _inspectorParent = null;
 
-        // UI palette
-        private static readonly Brush BgCanvas = Freeze(12, 16, 22);
+        private readonly List<TaskWorkspace> _tasks = new List<TaskWorkspace>();
+        private readonly List<ActivityItem> _activities = new List<ActivityItem>();
+        private readonly List<string> _enabledTools = new List<string>();
+        private readonly List<string> _allToolNames = new List<string>
+        {
+            "shared_info", "list_files", "read_text_file", "file_info", "find_files",
+            "write_text_file", "make_directory", "move_file", "delete_file"
+        };
+
+        // Palette — Precision Obsidian Harness
+        private static readonly Brush BgCanvas = Freeze(11, 15, 21);
+        private static readonly Brush BgSidebar = Freeze(14, 19, 27);
         private static readonly Brush BgCard = Freeze(20, 26, 36);
-        private static readonly Brush BgInset = Freeze(13, 18, 26);
-        private static readonly Brush BorderSubtle = Freeze(43, 55, 72);
+        private static readonly Brush BgCardHover = Freeze(26, 34, 48);
+        private static readonly Brush BgInset = Freeze(9, 13, 19);
+        private static readonly Brush BorderSubtle = Freeze(38, 49, 65);
+        private static readonly Brush BorderStrong = Freeze(58, 74, 98);
         private static readonly Brush InkPrimary = Freeze(244, 247, 251);
-        private static readonly Brush InkMuted = Freeze(150, 164, 184);
+        private static readonly Brush InkSecondary = Freeze(188, 200, 218);
+        private static readonly Brush InkMuted = Freeze(132, 147, 168);
 
         private static readonly Brush Emerald = Freeze(34, 197, 139);
-        private static readonly Brush EmeraldBg = Freeze(14, 42, 34);
+        private static readonly Brush EmeraldBg = Freeze(14, 44, 34);
         private static readonly Brush Cerulean = Freeze(59, 158, 255);
         private static readonly Brush CeruleanCardBg = Freeze(15, 32, 56);
         private static readonly Brush CeruleanBtn = Freeze(37, 120, 235);
@@ -79,65 +105,90 @@ namespace LocalShareMCP
         private static readonly Brush AmberBtn = Freeze(217, 138, 16);
         private static readonly Brush AmberBtnHover = Freeze(242, 164, 38);
         private static readonly Brush Coral = Freeze(240, 86, 92);
-        private static readonly Brush CoralBg = Freeze(50, 20, 24);
+        private static readonly Brush CoralBg = Freeze(48, 20, 24);
+        private static readonly Brush Indigo = Freeze(129, 140, 248);
 
         private static readonly FontFamily FontUi = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
         private static readonly FontFamily FontMono = new FontFamily("Cascadia Mono, Consolas, Courier New");
 
-        // Header controls
-        private Ellipse _statusDot;
-        private TextBlock _statusTitle;
-        private TextBlock _statusSub;
-        private Button _restartBtn;
-        private Button _stopStartBtn;
-        private Border _progressContainer;
-        private ProgressBar _progressBar;
-        private TextBlock _progressLabel;
+        // Root switcher
+        private Grid _rootGrid;
+        private UIElement _connectView;
+        private UIElement _harnessView;
+        private Border _settingsOverlay;
+        private Border _toastBanner;
+        private TextBlock _toastText;
+        private DispatcherTimer _toastTimer;
 
-        // Hero Step 1 (URL)
-        private Border _urlCard;
-        private TextBox _urlTextBox;
-        private Button _copyUrlBtn;
-        private TextBlock _urlHint;
+        // Stage 1: Connect Screen controls
+        private Ellipse _cStatusDot;
+        private TextBlock _cStatusTitle;
+        private TextBlock _cStatusSub;
+        private Button _cRestartBtn;
+        private Button _cStopStartBtn;
+        private Border _cProgressContainer;
+        private ProgressBar _cProgressBar;
+        private TextBlock _cProgressLabel;
+        private Border _cUrlCard;
+        private TextBox _cUrlBox;
+        private Button _cCopyUrlBtn;
+        private TextBox _cTokenBox;
+        private Button _cToggleTokenBtn;
+        private Button _cCopyTokenBtn;
+        private TextBlock _cRootText;
+        private Border _cWriteTrack;
+        private Ellipse _cWriteThumb;
+        private TextBlock _cWriteLabel;
 
-        // Hero Step 2 (Token)
-        private TextBox _tokenTextBox;
-        private Button _toggleTokenBtn;
-        private Button _copyTokenBtn;
+        // Stage 2: Harness Workspace controls
+        private Ellipse _hConnDot;
+        private TextBlock _hConnText;
+        private StackPanel _hTaskList;
+        private Button _hStandbyBtn;
+        private TextBlock _hTaskTitle;
+        private TextBlock _hTaskFolderText;
+        private Button _hModeReadBtn;
+        private Button _hModeWriteBtn;
+        private TextBlock _hStripTunnel;
+        private TextBlock _hStripTools;
+        private TextBlock _hStripClients;
+        private TextBlock _hStripCalls;
+        private StackPanel _hFilterRow;
+        private ScrollViewer _hTimelineScroll;
+        private StackPanel _hTimelinePanel;
+        private TextBlock _hComposerHint;
+        private TextBlock _hInspectorPermBadge;
+        private Border _hInspectorPermWrap;
+        private TextBlock _hBreadcrumb;
+        private StackPanel _hFileList;
+        private Border _hPreviewBox;
+        private TextBlock _hPreviewTitle;
+        private TextBox _hPreviewText;
+        private WrapPanel _hToolMatrix;
 
-        // Quick row
-        private TextBlock _rootPathText;
-        private Border _writeSwitchTrack;
-        private Ellipse _writeSwitchThumb;
-        private TextBlock _writeStateText;
-
-        // Collapsible drawer
-        private Button _drawerToggleBtn;
-        private Border _drawerPanel;
-        private TextBlock _cfInfoText;
-        private Button _redownloadCfBtn;
-        private ComboBox _providerCombo;
-        private TextBox _manualUrlBox;
-        private TextBlock _oauthSummaryText;
-        private TextBox _logBox;
+        // Settings & Logs overlay controls
+        private TextBlock _sCfInfo;
+        private Button _sRedownloadCfBtn;
+        private ComboBox _sProviderCombo;
+        private TextBox _sManualUrlBox;
+        private TextBlock _sOauthSummary;
+        private TextBox _sLogBox;
 
         public MainWindow(string[] args)
         {
             _dataDir = ResolveDataDir(args);
+            _startInHarness = HasArg(args, "--open-harness");
             _backend = new BackendHost(_dataDir);
-            _backend.LogLine += OnBackendLog;
 
-            Title = "Local Share MCP — Gemini 连接器";
-            Width = 810;
+            Title = "Local Share MCP — Gemini Harness";
+            Width = 820;
             Height = 560;
-            MinWidth = 720;
+            MinWidth = 740;
             MinHeight = 500;
-            SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = BgCanvas;
             Foreground = InkPrimary;
             FontFamily = FontUi;
-            ResizeMode = ResizeMode.CanMinimize;
 
             _appIcon = LoadAppIcon();
             if (_appIcon != null)
@@ -149,32 +200,23 @@ namespace LocalShareMCP
             }
 
             _trayIcon = CreateTrayIcon();
+            Content = BuildRootShell();
 
-            Content = BuildLayout();
-
-            _copyResetTimerUrl = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            _copyResetTimerUrl.Tick += delegate
+            _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
+            _toastTimer.Tick += delegate
             {
-                _copyResetTimerUrl.Stop();
-                _copyUrlBtn.Content = "复制地址";
-                _copyUrlBtn.Background = CeruleanBtn;
+                _toastTimer.Stop();
+                _toastBanner.Visibility = Visibility.Collapsed;
             };
 
-            _copyResetTimerToken = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            _copyResetTimerToken.Tick += delegate
-            {
-                _copyResetTimerToken.Stop();
-                _copyTokenBtn.Content = "复制口令";
-                _copyTokenBtn.Background = AmberBtn;
-            };
-
-            _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            _pollTimer.Tick += async delegate { await RefreshStatusAndLogsAsync(); };
+            _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
+            _pollTimer.Tick += async delegate { await PollTickAsync(); };
 
             Loaded += async delegate
             {
                 ApplyDarkTitleBar();
                 StartShowSignalListener();
+                if (_startInHarness) SwitchView(true);
                 await InitializeAndAutoStartAsync(false);
                 _pollTimer.Start();
             };
@@ -195,6 +237,13 @@ namespace LocalShareMCP
             };
         }
 
+        private static bool HasArg(string[] args, string flag)
+        {
+            if (args == null) return false;
+            foreach (string a in args) if (a == flag) return true;
+            return false;
+        }
+
         private static string ResolveDataDir(string[] args)
         {
             if (args != null)
@@ -202,27 +251,18 @@ namespace LocalShareMCP
                 for (int i = 0; i < args.Length - 1; i++)
                 {
                     if (args[i] == "--data-dir" && !string.IsNullOrWhiteSpace(args[i + 1]))
-                    {
                         return Path.GetFullPath(args[i + 1]);
-                    }
                 }
             }
             string env = Environment.GetEnvironmentVariable("DATA_DIR");
             if (!string.IsNullOrWhiteSpace(env)) return Path.GetFullPath(env);
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            return Path.Combine(appData, "local-share-mcp");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "local-share-mcp");
         }
 
         private static Icon LoadAppIcon()
         {
-            try
-            {
-                return System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
-            }
-            catch
-            {
-                return null;
-            }
+            try { return System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); }
+            catch { return null; }
         }
 
         private static Brush Freeze(byte r, byte g, byte b)
@@ -239,7 +279,7 @@ namespace LocalShareMCP
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 int dark = 1;
                 DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
-                int round = 2; // DWMWCP_ROUND
+                int round = 2;
                 DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
             }
             catch { }
@@ -254,14 +294,9 @@ namespace LocalShareMCP
                     try
                     {
                         if (Program.ShowSignal.WaitOne(500))
-                        {
                             Dispatcher.BeginInvoke(new Action(RestoreWindow));
-                        }
                     }
-                    catch
-                    {
-                        break;
-                    }
+                    catch { break; }
                 }
             });
         }
@@ -269,22 +304,22 @@ namespace LocalShareMCP
         private NotifyIcon CreateTrayIcon()
         {
             NotifyIcon icon = new NotifyIcon();
-            icon.Text = "Local Share MCP — Gemini 连接器";
+            icon.Text = "Local Share MCP — Gemini Harness";
             if (_appIcon != null) icon.Icon = _appIcon;
             icon.Visible = true;
             icon.DoubleClick += delegate { RestoreWindow(); };
 
             ContextMenuStrip menu = new ContextMenuStrip();
-            ToolStripMenuItem openItem = new ToolStripMenuItem("打开主窗口");
+            ToolStripMenuItem openItem = new ToolStripMenuItem("打开工作台");
             openItem.Click += delegate { RestoreWindow(); };
             ToolStripMenuItem copyUrlItem = new ToolStripMenuItem("复制 Gemini 地址");
-            copyUrlItem.Click += delegate { CopyUrlToClipboard(); };
+            copyUrlItem.Click += delegate { CopyUrlWithFlash(); };
             ToolStripMenuItem copyTokItem = new ToolStripMenuItem("复制授权口令");
-            copyTokItem.Click += delegate { CopyTokenToClipboard(); };
+            copyTokItem.Click += delegate { CopyTokenWithFlash(); };
             ToolStripMenuItem restartItem = new ToolStripMenuItem("重启隧道");
             restartItem.Click += async delegate { await RestartTunnelAsync(false); };
             ToolStripMenuItem exitItem = new ToolStripMenuItem("彻底退出");
-            exitItem.Click += delegate { ExitApp(); };
+            exitItem.Click += delegate { _isExiting = true; Close(); };
 
             menu.Items.Add(openItem);
             menu.Items.Add(new ToolStripSeparator());
@@ -316,160 +351,156 @@ namespace LocalShareMCP
                 {
                     _trayIcon.ShowBalloonTip(
                         2500,
-                        "Local Share MCP 仍在运行",
-                        "已最小化到右下角托盘继续为 Gemini 提供连接，右键托盘图标可彻底退出。",
+                        "Local Share MCP 仍在后台运行",
+                        "已最小化到系统托盘继续为 Gemini 提供服务，右键托盘图标可彻底退出。",
                         ToolTipIcon.Info);
                 }
                 catch { }
             }
         }
 
-        private void ExitApp()
+        private void ShowToast(string message, Brush accent)
         {
-            _isExiting = true;
-            Close();
+            _toastBanner.BorderBrush = accent;
+            _toastText.Text = message;
+            _toastBanner.Visibility = Visibility.Visible;
+            _toastTimer.Stop();
+            _toastTimer.Start();
         }
 
-        // ==================== UI BUILD ====================
+        // ==================== ROOT SHELL ====================
 
-        private UIElement BuildLayout()
+        private UIElement BuildRootShell()
         {
-            ScrollViewer scroller = new ScrollViewer
+            _rootGrid = new Grid { Background = BgCanvas };
+
+            _connectView = BuildConnectView();
+            _harnessView = BuildHarnessView();
+            _harnessView.Visibility = Visibility.Collapsed;
+            _settingsOverlay = BuildSettingsOverlay();
+            _settingsOverlay.Visibility = Visibility.Collapsed;
+
+            _toastBanner = new Border
+            {
+                Background = Freeze(18, 28, 42),
+                BorderBrush = Emerald,
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 9, 14, 9),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 14, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            _toastText = new TextBlock
+            {
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = InkPrimary
+            };
+            _toastBanner.Child = _toastText;
+
+            _rootGrid.Children.Add(_connectView);
+            _rootGrid.Children.Add(_harnessView);
+            _rootGrid.Children.Add(_settingsOverlay);
+            _rootGrid.Children.Add(_toastBanner);
+            return _rootGrid;
+        }
+
+        private void SwitchView(bool toHarness)
+        {
+            _inHarnessMode = toHarness;
+            if (toHarness)
+            {
+                _connectView.Visibility = Visibility.Collapsed;
+                _harnessView.Visibility = Visibility.Visible;
+                ResizeMode = ResizeMode.CanResize;
+                Width = 1140;
+                Height = 720;
+                CenterIfPossible();
+                RefreshHarnessHeader();
+                RenderTaskList();
+                RenderTimeline();
+                RenderToolMatrix();
+                Task task = RefreshInspectorFilesAsync();
+            }
+            else
+            {
+                _harnessView.Visibility = Visibility.Collapsed;
+                _connectView.Visibility = Visibility.Visible;
+                ResizeMode = ResizeMode.CanMinimize;
+                Width = 820;
+                Height = 560;
+                CenterIfPossible();
+            }
+        }
+
+        private void CenterIfPossible()
+        {
+            try
+            {
+                double sw = SystemParameters.WorkArea.Width;
+                double sh = SystemParameters.WorkArea.Height;
+                if (Width > sw - 24) Width = sw - 24;
+                if (Height > sh - 24) Height = sh - 24;
+                Left = SystemParameters.WorkArea.Left + (sw - Width) / 2;
+                Top = SystemParameters.WorkArea.Top + (sh - Height) / 2;
+            }
+            catch { }
+        }
+
+        // ==================== STAGE 1: CONNECT VIEW ====================
+
+        private UIElement BuildConnectView()
+        {
+            ScrollViewer sv = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                MaxHeight = 820
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
+            StackPanel stack = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
 
-            StackPanel root = new StackPanel
+            // Header
+            Grid head = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            StackPanel hLeft = new StackPanel();
+            StackPanel tRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _cStatusDot = new Ellipse { Width = 12, Height = 12, Fill = Amber, Margin = new Thickness(0, 0, 10, 0) };
+            _cStatusTitle = new TextBlock { Text = "正在启动服务...", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = InkPrimary };
+            Border badge = MakePill("GEMINI MCP", Freeze(22, 46, 78), Cerulean, Cerulean, 10);
+            badge.Margin = new Thickness(10, 1, 0, 0);
+            tRow.Children.Add(_cStatusDot);
+            tRow.Children.Add(_cStatusTitle);
+            tRow.Children.Add(badge);
+            hLeft.Children.Add(tRow);
+
+            _cStatusSub = new TextBlock
             {
-                Margin = new Thickness(24, 20, 24, 20)
-            };
-
-            // 1. Header Status Bar
-            root.Children.Add(BuildHeader());
-
-            // 2. Progress Bar (shown during CF auto-download)
-            _progressContainer = BuildProgressBanner();
-            root.Children.Add(_progressContainer);
-
-            // 3. HERO Step 1 — Gemini MCP URL
-            _urlCard = BuildStep1Card();
-            root.Children.Add(_urlCard);
-
-            // 4. HERO Step 2 — Access Token / Passcode
-            root.Children.Add(BuildStep2Card());
-
-            // 5. Compact Quick Row (Folder + Write Toggle)
-            root.Children.Add(BuildQuickRow());
-
-            // 6. Collapsible Advanced & Logs Drawer
-            _drawerToggleBtn = new Button
-            {
-                Content = "▸  更多设置 / 日志（CF 环境 · 备用通道 · 重置口令）",
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(2, 12, 0, 0),
-                Padding = new Thickness(6, 4, 6, 4),
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = InkMuted,
-                FontSize = 12.5,
-                Cursor = Cursors.Hand
-            };
-            _drawerToggleBtn.Click += delegate { ToggleDrawer(); };
-            root.Children.Add(_drawerToggleBtn);
-
-            _drawerPanel = BuildAdvancedDrawer();
-            _drawerPanel.Visibility = Visibility.Collapsed;
-            root.Children.Add(_drawerPanel);
-
-            scroller.Content = root;
-            return scroller;
-        }
-
-        private UIElement BuildHeader()
-        {
-            Grid grid = new Grid { Margin = new Thickness(0, 0, 0, 14) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            StackPanel left = new StackPanel();
-            StackPanel titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-
-            _statusDot = new Ellipse
-            {
-                Width = 12,
-                Height = 12,
-                Fill = Amber,
-                Margin = new Thickness(0, 0, 10, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            titleRow.Children.Add(_statusDot);
-
-            _statusTitle = new TextBlock
-            {
-                Text = "正在启动服务...",
-                FontSize = 20,
-                FontWeight = FontWeights.Bold,
-                Foreground = InkPrimary,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            titleRow.Children.Add(_statusTitle);
-
-            Border tag = new Border
-            {
-                Background = Freeze(22, 46, 78),
-                BorderBrush = Cerulean,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(10, 1, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            tag.Child = new TextBlock
-            {
-                Text = "GEMINI MCP",
-                FontSize = 10,
-                FontWeight = FontWeights.Bold,
-                Foreground = Cerulean
-            };
-            titleRow.Children.Add(tag);
-            left.Children.Add(titleRow);
-
-            _statusSub = new TextBlock
-            {
-                Text = "启动后将自动检测 Cloudflare 环境并生成连接地址",
+                Text = "自动配置 Cloudflare 中；连入 Gemini 后将自动进入任务工作台",
                 FontSize = 12.5,
                 Foreground = InkMuted,
                 Margin = new Thickness(22, 4, 0, 0)
             };
-            left.Children.Add(_statusSub);
+            hLeft.Children.Add(_cStatusSub);
+            Grid.SetColumn(hLeft, 0);
+            head.Children.Add(hLeft);
 
-            Grid.SetColumn(left, 0);
-            grid.Children.Add(left);
+            StackPanel hRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _cRestartBtn = MakeBtn("重启隧道", BgCard, BorderSubtle, InkPrimary, 28, 12, 10);
+            _cRestartBtn.Margin = new Thickness(0, 0, 8, 0);
+            _cRestartBtn.Click += async delegate { await RestartTunnelAsync(false); };
+            _cStopStartBtn = MakeBtn("停止", BgCard, BorderSubtle, InkPrimary, 28, 12, 10);
+            _cStopStartBtn.Click += async delegate { await ToggleTunnelRunningAsync(); };
+            hRight.Children.Add(_cRestartBtn);
+            hRight.Children.Add(_cStopStartBtn);
+            Grid.SetColumn(hRight, 1);
+            head.Children.Add(hRight);
+            stack.Children.Add(head);
 
-            StackPanel right = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _restartBtn = MakeSmallButton("重启隧道");
-            _restartBtn.Margin = new Thickness(0, 0, 8, 0);
-            _restartBtn.Click += async delegate { await RestartTunnelAsync(false); };
-            right.Children.Add(_restartBtn);
-
-            _stopStartBtn = MakeSmallButton("停止");
-            _stopStartBtn.Click += async delegate { await ToggleTunnelRunningAsync(); };
-            right.Children.Add(_stopStartBtn);
-
-            Grid.SetColumn(right, 1);
-            grid.Children.Add(right);
-            return grid;
-        }
-
-        private Border BuildProgressBanner()
-        {
-            Border box = new Border
+            // Progress banner (CF auto-download)
+            _cProgressContainer = new Border
             {
                 Background = Freeze(16, 30, 50),
                 BorderBrush = Cerulean,
@@ -479,35 +510,16 @@ namespace LocalShareMCP
                 Margin = new Thickness(0, 0, 0, 14),
                 Visibility = Visibility.Collapsed
             };
-            StackPanel stack = new StackPanel();
-            _progressLabel = new TextBlock
-            {
-                Text = "正在自动下载 Cloudflare 组件...",
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Freeze(191, 224, 255),
-                Margin = new Thickness(0, 0, 0, 7)
-            };
-            stack.Children.Add(_progressLabel);
+            StackPanel pStack = new StackPanel();
+            _cProgressLabel = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Freeze(191, 224, 255), Margin = new Thickness(0, 0, 0, 7) };
+            _cProgressBar = new ProgressBar { Height = 8, Minimum = 0, Maximum = 100, Foreground = Cerulean, Background = Freeze(28, 42, 64), BorderThickness = new Thickness(0) };
+            pStack.Children.Add(_cProgressLabel);
+            pStack.Children.Add(_cProgressBar);
+            _cProgressContainer.Child = pStack;
+            stack.Children.Add(_cProgressContainer);
 
-            _progressBar = new ProgressBar
-            {
-                Height = 8,
-                Minimum = 0,
-                Maximum = 100,
-                Value = 0,
-                Foreground = Cerulean,
-                Background = Freeze(28, 42, 64),
-                BorderThickness = new Thickness(0)
-            };
-            stack.Children.Add(_progressBar);
-            box.Child = stack;
-            return box;
-        }
-
-        private Border BuildStep1Card()
-        {
-            Border card = new Border
+            // Step 1 Card
+            _cUrlCard = new Border
             {
                 Background = CeruleanCardBg,
                 BorderBrush = Cerulean,
@@ -516,41 +528,24 @@ namespace LocalShareMCP
                 Padding = new Thickness(20, 16, 20, 16),
                 Margin = new Thickness(0, 0, 0, 14)
             };
-
-            StackPanel stack = new StackPanel();
-
-            StackPanel head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-            Border badge = new Border
-            {
-                Background = CeruleanBtn,
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(8, 2, 8, 2),
-                Margin = new Thickness(0, 0, 10, 0)
-            };
-            badge.Child = new TextBlock
-            {
-                Text = "第 1 步",
-                FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White
-            };
-            head.Children.Add(badge);
-
-            head.Children.Add(new TextBlock
+            StackPanel s1 = new StackPanel();
+            StackPanel s1Head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            s1Head.Children.Add(MakePill("第 1 步", CeruleanBtn, CeruleanBtn, Brushes.White, 11.5));
+            s1Head.Children.Add(new TextBlock
             {
                 Text = "连接地址（填到 Gemini 自定义 MCP 的 URL）",
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Freeze(210, 232, 255),
+                Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             });
-            stack.Children.Add(head);
+            s1.Children.Add(s1Head);
 
-            Grid row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            Border valueWrap = new Border
+            Grid s1Row = new Grid();
+            s1Row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            s1Row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Border uWrap = new Border
             {
                 Background = BgInset,
                 BorderBrush = Freeze(48, 95, 150),
@@ -559,44 +554,38 @@ namespace LocalShareMCP
                 Padding = new Thickness(12, 11, 12, 11),
                 Margin = new Thickness(0, 0, 12, 0)
             };
-            _urlTextBox = new TextBox
+            _cUrlBox = new TextBox
             {
                 Text = "正在生成公网 HTTPS 地址...",
                 IsReadOnly = true,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Foreground = Freeze(255, 255, 255),
+                Foreground = Brushes.White,
                 FontFamily = FontMono,
                 FontSize = 12.5,
                 FontWeight = FontWeights.Bold,
                 VerticalContentAlignment = VerticalAlignment.Center
             };
-            valueWrap.Child = _urlTextBox;
-            Grid.SetColumn(valueWrap, 0);
-            row.Children.Add(valueWrap);
-
-            _copyUrlBtn = MakeBigButton("复制地址", CeruleanBtn, CeruleanBtnHover, Brushes.White, 124);
-            _copyUrlBtn.Click += delegate { CopyUrlToClipboard(); };
-            Grid.SetColumn(_copyUrlBtn, 1);
-            row.Children.Add(_copyUrlBtn);
-            stack.Children.Add(row);
-
-            _urlHint = new TextBlock
+            uWrap.Child = _cUrlBox;
+            Grid.SetColumn(uWrap, 0);
+            s1Row.Children.Add(uWrap);
+            _cCopyUrlBtn = MakeBigBtn("复制地址", CeruleanBtn, CeruleanBtnHover, Brushes.White, 126);
+            _cCopyUrlBtn.Click += delegate { CopyUrlWithFlash(); };
+            Grid.SetColumn(_cCopyUrlBtn, 1);
+            s1Row.Children.Add(_cCopyUrlBtn);
+            s1.Children.Add(s1Row);
+            s1.Children.Add(new TextBlock
             {
                 Text = "打开 Gemini 桌面版 → 自定义 MCP 连接器 → 粘贴上方地址 → 下一步",
                 FontSize = 12,
                 Foreground = Freeze(155, 190, 230),
                 Margin = new Thickness(2, 9, 0, 0)
-            };
-            stack.Children.Add(_urlHint);
+            });
+            _cUrlCard.Child = s1;
+            stack.Children.Add(_cUrlCard);
 
-            card.Child = stack;
-            return card;
-        }
-
-        private Border BuildStep2Card()
-        {
-            Border card = new Border
+            // Step 2 Card
+            Border s2Card = new Border
             {
                 Background = AmberCardBg,
                 BorderBrush = Amber,
@@ -605,42 +594,24 @@ namespace LocalShareMCP
                 Padding = new Thickness(20, 16, 20, 16),
                 Margin = new Thickness(0, 0, 0, 14)
             };
-
-            StackPanel stack = new StackPanel();
-
-            Grid head = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            StackPanel headLeft = new StackPanel { Orientation = Orientation.Horizontal };
-            Border badge = new Border
-            {
-                Background = AmberBtn,
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(8, 2, 8, 2),
-                Margin = new Thickness(0, 0, 10, 0)
-            };
-            badge.Child = new TextBlock
-            {
-                Text = "第 2 步",
-                FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = Freeze(20, 15, 6)
-            };
-            headLeft.Children.Add(badge);
-
-            headLeft.Children.Add(new TextBlock
+            StackPanel s2 = new StackPanel();
+            Grid s2Head = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            s2Head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            s2Head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            StackPanel s2HL = new StackPanel { Orientation = Orientation.Horizontal };
+            s2HL.Children.Add(MakePill("第 2 步", AmberBtn, AmberBtn, Freeze(20, 15, 6), 11.5));
+            s2HL.Children.Add(new TextBlock
             {
                 Text = "授权口令（粘贴到 Gemini 弹出的授权页）",
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Freeze(254, 232, 185),
+                Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             });
-            Grid.SetColumn(headLeft, 0);
-            head.Children.Add(headLeft);
-
-            _toggleTokenBtn = new Button
+            Grid.SetColumn(s2HL, 0);
+            s2Head.Children.Add(s2HL);
+            _cToggleTokenBtn = new Button
             {
                 Content = "显示明文",
                 Background = Brushes.Transparent,
@@ -648,24 +619,22 @@ namespace LocalShareMCP
                 Foreground = Amber,
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Cursor = Cursors.Hand,
-                Padding = new Thickness(6, 2, 2, 2)
+                Cursor = Cursors.Hand
             };
-            _toggleTokenBtn.Click += delegate
+            _cToggleTokenBtn.Click += delegate
             {
                 _tokenVisible = !_tokenVisible;
-                _toggleTokenBtn.Content = _tokenVisible ? "隐藏" : "显示明文";
+                _cToggleTokenBtn.Content = _tokenVisible ? "隐藏" : "显示明文";
                 RenderTokenText();
             };
-            Grid.SetColumn(_toggleTokenBtn, 1);
-            head.Children.Add(_toggleTokenBtn);
-            stack.Children.Add(head);
+            Grid.SetColumn(_cToggleTokenBtn, 1);
+            s2Head.Children.Add(_cToggleTokenBtn);
+            s2.Children.Add(s2Head);
 
-            Grid row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            Border valueWrap = new Border
+            Grid s2Row = new Grid();
+            s2Row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            s2Row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Border tWrap = new Border
             {
                 Background = BgInset,
                 BorderBrush = Freeze(126, 88, 22),
@@ -674,7 +643,7 @@ namespace LocalShareMCP
                 Padding = new Thickness(12, 11, 12, 11),
                 Margin = new Thickness(0, 0, 12, 0)
             };
-            _tokenTextBox = new TextBox
+            _cTokenBox = new TextBox
             {
                 Text = "加载中...",
                 IsReadOnly = true,
@@ -682,331 +651,605 @@ namespace LocalShareMCP
                 BorderThickness = new Thickness(0),
                 Foreground = Freeze(255, 243, 205),
                 FontFamily = FontMono,
-                FontSize = 15,
+                FontSize = 14.5,
                 FontWeight = FontWeights.Bold,
                 VerticalContentAlignment = VerticalAlignment.Center
             };
-            valueWrap.Child = _tokenTextBox;
-            Grid.SetColumn(valueWrap, 0);
-            row.Children.Add(valueWrap);
-
-            _copyTokenBtn = MakeBigButton("复制口令", AmberBtn, AmberBtnHover, Freeze(20, 14, 4), 124);
-            _copyTokenBtn.Click += delegate { CopyTokenToClipboard(); };
-            Grid.SetColumn(_copyTokenBtn, 1);
-            row.Children.Add(_copyTokenBtn);
-            stack.Children.Add(row);
-
-            stack.Children.Add(new TextBlock
+            tWrap.Child = _cTokenBox;
+            Grid.SetColumn(tWrap, 0);
+            s2Row.Children.Add(tWrap);
+            _cCopyTokenBtn = MakeBigBtn("复制口令", AmberBtn, AmberBtnHover, Freeze(20, 14, 4), 126);
+            _cCopyTokenBtn.Click += delegate { CopyTokenWithFlash(); };
+            Grid.SetColumn(_cCopyTokenBtn, 1);
+            s2Row.Children.Add(_cCopyTokenBtn);
+            s2.Children.Add(s2Row);
+            s2.Children.Add(new TextBlock
             {
                 Text = "注意：填的是这个口令（不是 Google 密码）。直接点「复制口令」即可粘贴。",
                 FontSize = 12,
                 Foreground = Freeze(220, 190, 130),
                 Margin = new Thickness(2, 9, 0, 0)
             });
+            s2Card.Child = s2;
+            stack.Children.Add(s2Card);
 
-            card.Child = stack;
-            return card;
-        }
-
-        private Border BuildQuickRow()
-        {
-            Border card = new Border
+            // Bottom quick row + Enter Harness button
+            Border quick = new Border
             {
                 Background = BgCard,
                 BorderBrush = BorderSubtle,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(16, 13, 16, 13)
+                Padding = new Thickness(16, 12, 16, 12)
             };
+            Grid qGrid = new Grid();
+            qGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            qGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            qGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            Grid grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            StackPanel qFolder = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            qFolder.Children.Add(new TextBlock { Text = "当前共享文件夹", FontSize = 11, Foreground = InkMuted });
+            StackPanel qFR = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+            _cRootText = new TextBlock { FontFamily = FontMono, FontSize = 12, Foreground = InkPrimary, MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            Button qPick = MakeBtn("选择", Freeze(32, 42, 56), BorderSubtle, InkPrimary, 26, 11.5, 9);
+            qPick.Margin = new Thickness(8, 0, 0, 0);
+            qPick.Click += async delegate { await PickQuickFolderAsync(); };
+            qFR.Children.Add(_cRootText);
+            qFR.Children.Add(qPick);
+            qFolder.Children.Add(qFR);
+            Grid.SetColumn(qFolder, 0);
+            qGrid.Children.Add(qFolder);
 
-            // Left: shared folder
-            StackPanel folderPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
-            folderPanel.Children.Add(new TextBlock
+            // Write toggle
+            StackPanel qWrite = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 16, 0) };
+            _cWriteLabel = new TextBlock { Text = "可读写", FontSize = 11.5, Foreground = Emerald, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            _cWriteTrack = new Border { Width = 44, Height = 24, CornerRadius = new CornerRadius(12), Background = Emerald, Cursor = Cursors.Hand, Padding = new Thickness(3) };
+            _cWriteThumb = new Ellipse { Width = 18, Height = 18, Fill = Brushes.White, HorizontalAlignment = HorizontalAlignment.Right };
+            _cWriteTrack.Child = _cWriteThumb;
+            _cWriteTrack.MouseLeftButtonUp += async delegate { await SetPermissionModeAsync(!_currentAllowWrite, true); };
+            qWrite.Children.Add(_cWriteLabel);
+            qWrite.Children.Add(_cWriteTrack);
+            Grid.SetColumn(qWrite, 1);
+            qGrid.Children.Add(qWrite);
+
+            Button enterBtn = MakeBtn("进入任务工作台  →", Freeze(22, 48, 82), Cerulean, Freeze(210, 232, 255), 34, 12.5, 14);
+            enterBtn.FontWeight = FontWeights.SemiBold;
+            enterBtn.Click += delegate { SwitchView(true); };
+            Grid.SetColumn(enterBtn, 2);
+            qGrid.Children.Add(enterBtn);
+            quick.Child = qGrid;
+            stack.Children.Add(quick);
+
+            sv.Content = stack;
+            return sv;
+        }
+
+        // ==================== STAGE 2: HARNESS WORKSPACE ====================
+
+        private UIElement BuildHarnessView()
+        {
+            Grid layout = new Grid { Background = BgCanvas };
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(248) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(290) });
+
+            // LEFT SIDEBAR: Tasks & Sessions
+            Border leftPane = new Border { Background = BgSidebar, BorderBrush = BorderSubtle, BorderThickness = new Thickness(0, 0, 1, 0) };
+            Grid leftGrid = new Grid { Margin = new Thickness(14, 16, 14, 14) };
+            leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Brand
+            leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // New Task + Standby
+            leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Label
+            leftGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Tasks list
+            leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Footer actions
+
+            StackPanel brand = new StackPanel { Margin = new Thickness(2, 0, 0, 14) };
+            brand.Children.Add(new TextBlock { Text = "Local Share Harness", FontSize = 15.5, FontWeight = FontWeights.Bold, Foreground = InkPrimary });
+            StackPanel connRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+            _hConnDot = new Ellipse { Width = 8, Height = 8, Fill = Amber, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            _hConnText = new TextBlock { Text = "等待 Gemini 接入", FontSize = 11.5, Foreground = InkMuted, VerticalAlignment = VerticalAlignment.Center };
+            connRow.Children.Add(_hConnDot);
+            connRow.Children.Add(_hConnText);
+            brand.Children.Add(connRow);
+            Grid.SetRow(brand, 0);
+            leftGrid.Children.Add(brand);
+
+            StackPanel taskActions = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            Button newTaskBtn = MakeBigBtn("+  新建任务（选文件夹）", CeruleanBtn, CeruleanBtnHover, Brushes.White, double.NaN);
+            newTaskBtn.Height = 36;
+            newTaskBtn.FontSize = 12.5;
+            newTaskBtn.Click += async delegate { await CreateNewTaskAsync(); };
+            taskActions.Children.Add(newTaskBtn);
+
+            _hStandbyBtn = MakeBtn("🔒  待机只读浏览模式", BgCard, BorderSubtle, InkSecondary, 31, 11.5, 10);
+            _hStandbyBtn.Margin = new Thickness(0, 8, 0, 0);
+            _hStandbyBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _hStandbyBtn.Click += async delegate { await EnterStandbyReadOnlyAsync(); };
+            taskActions.Children.Add(_hStandbyBtn);
+            Grid.SetRow(taskActions, 1);
+            leftGrid.Children.Add(taskActions);
+
+            TextBlock tasksHdr = new TextBlock
             {
-                Text = "共享给 Gemini 的本地文件夹",
-                FontSize = 11.5,
-                Foreground = InkMuted,
-                Margin = new Thickness(0, 0, 0, 3)
-            });
-            StackPanel fRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _rootPathText = new TextBlock
-            {
-                Text = "加载中...",
-                FontFamily = FontMono,
-                FontSize = 12.5,
-                Foreground = InkPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 340,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            fRow.Children.Add(_rootPathText);
-
-            Button pickBtn = MakeSmallButton("选择");
-            pickBtn.Margin = new Thickness(10, 0, 6, 0);
-            pickBtn.Click += async delegate { await PickSharedFolderAsync(); };
-            fRow.Children.Add(pickBtn);
-
-            Button openBtn = MakeSmallButton("打开");
-            openBtn.Click += async delegate { await SafeActionAsync(delegate { return _backend.OpenFolderAsync("root"); }, null); };
-            fRow.Children.Add(openBtn);
-
-            folderPanel.Children.Add(fRow);
-            Grid.SetColumn(folderPanel, 0);
-            grid.Children.Add(folderPanel);
-
-            // Right: write toggle
-            StackPanel writePanel = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            StackPanel writeLabels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-            writeLabels.Children.Add(new TextBlock
-            {
-                Text = "允许写入文件",
-                FontSize = 12.5,
+                Text = "任务工作区（切换即自动授权读写）",
+                FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = InkPrimary,
-                HorizontalAlignment = HorizontalAlignment.Right
-            });
-            _writeStateText = new TextBlock
-            {
-                Text = "可读写",
-                FontSize = 11,
-                Foreground = Emerald,
-                HorizontalAlignment = HorizontalAlignment.Right
+                Foreground = InkMuted,
+                Margin = new Thickness(4, 0, 0, 8)
             };
-            writeLabels.Children.Add(_writeStateText);
-            writePanel.Children.Add(writeLabels);
+            Grid.SetRow(tasksHdr, 2);
+            leftGrid.Children.Add(tasksHdr);
 
-            _writeSwitchTrack = new Border
+            ScrollViewer taskScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            _hTaskList = new StackPanel();
+            taskScroll.Content = _hTaskList;
+            Grid.SetRow(taskScroll, 3);
+            leftGrid.Children.Add(taskScroll);
+
+            StackPanel leftFoot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+            leftFoot.Children.Add(new Border { Height = 1, Background = BorderSubtle, Margin = new Thickness(0, 0, 0, 10) });
+            Button credBtn = MakeBtn("连接凭证（URL / 口令）", BgCard, BorderSubtle, InkPrimary, 30, 11.5, 10);
+            credBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            credBtn.Margin = new Thickness(0, 0, 0, 7);
+            credBtn.Click += delegate { SwitchView(false); };
+            leftFoot.Children.Add(credBtn);
+            Button setBtn = MakeBtn("⚙  设置与日志 / CF 环境", BgCard, BorderSubtle, InkSecondary, 30, 11.5, 10);
+            setBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            setBtn.Click += delegate { OpenSettingsOverlay(); };
+            leftFoot.Children.Add(setBtn);
+            Grid.SetRow(leftFoot, 4);
+            leftGrid.Children.Add(leftFoot);
+
+            leftPane.Child = leftGrid;
+            Grid.SetColumn(leftPane, 0);
+            layout.Children.Add(leftPane);
+
+            // CENTER STAGE: Workspace Header + Live Activity Timeline + Dock
+            Grid centerGrid = new Grid { Margin = new Thickness(20, 16, 18, 16) };
+            centerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Header
+            centerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Strip
+            centerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Filter
+            centerGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Timeline
+            centerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Composer dock
+
+            // Center Header
+            Grid cHead = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            cHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            cHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            StackPanel chL = new StackPanel();
+            _hTaskTitle = new TextBlock { Text = "默认共享任务", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = InkPrimary };
+            chL.Children.Add(_hTaskTitle);
+            Button folderChip = new Button
             {
-                Width = 48,
-                Height = 26,
-                CornerRadius = new CornerRadius(13),
-                Background = Emerald,
-                Cursor = Cursors.Hand,
-                Padding = new Thickness(3)
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0, 3, 0, 0),
+                Cursor = Cursors.Hand
             };
-            _writeSwitchThumb = new Ellipse
+            _hTaskFolderText = new TextBlock { FontFamily = FontMono, FontSize = 11.5, Foreground = Cerulean, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 370 };
+            folderChip.Content = _hTaskFolderText;
+            folderChip.Click += async delegate { await SafeCallAsync(delegate { return _backend.OpenFolderAsync("root"); }, null); };
+            chL.Children.Add(folderChip);
+            Grid.SetColumn(chL, 0);
+            cHead.Children.Add(chL);
+
+            // Codex/DSH style segmented permission toggle
+            Border segWrap = new Border
             {
-                Width = 20,
-                Height = 20,
-                Fill = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Right
+                Background = BgInset,
+                BorderBrush = BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(3),
+                VerticalAlignment = VerticalAlignment.Center
             };
-            _writeSwitchTrack.Child = _writeSwitchThumb;
-            _writeSwitchTrack.MouseLeftButtonUp += async delegate { await ToggleAllowWriteAsync(); };
-            writePanel.Children.Add(_writeSwitchTrack);
+            StackPanel segRow = new StackPanel { Orientation = Orientation.Horizontal };
+            _hModeReadBtn = MakeBtn("只读浏览", Brushes.Transparent, Brushes.Transparent, InkMuted, 28, 11.5, 11);
+            _hModeReadBtn.Click += async delegate { await SetPermissionModeAsync(false, true); };
+            _hModeWriteBtn = MakeBtn("任务读写", EmeraldBg, Emerald, Emerald, 28, 11.5, 11);
+            _hModeWriteBtn.FontWeight = FontWeights.SemiBold;
+            _hModeWriteBtn.Click += async delegate { await SetPermissionModeAsync(true, true); };
+            segRow.Children.Add(_hModeReadBtn);
+            segRow.Children.Add(_hModeWriteBtn);
+            segWrap.Child = segRow;
+            Grid.SetColumn(segWrap, 1);
+            cHead.Children.Add(segWrap);
+            Grid.SetRow(cHead, 0);
+            centerGrid.Children.Add(cHead);
 
-            Grid.SetColumn(writePanel, 1);
-            grid.Children.Add(writePanel);
-
-            card.Child = grid;
-            return card;
-        }
-
-        private Border BuildAdvancedDrawer()
-        {
-            Border panel = new Border
+            // Live status strip
+            Border strip = new Border
             {
                 Background = BgCard,
                 BorderBrush = BorderSubtle,
                 BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(13, 9, 13, 9),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            Grid sGrid = new Grid();
+            sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _hStripTunnel = new TextBlock { Text = "隧道检测中...", FontSize = 11.5, Foreground = InkSecondary, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+            _hStripTunnel.ToolTip = "点击复制 Gemini HTTPS 地址";
+            _hStripTunnel.MouseLeftButtonUp += delegate { CopyUrlWithFlash(); };
+            _hStripTools = new TextBlock { Text = "工具 9/9", FontSize = 11.5, Foreground = Emerald, FontWeight = FontWeights.SemiBold, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _hStripClients = new TextBlock { Text = "授权 0", FontSize = 11.5, Foreground = InkMuted, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _hStripCalls = new TextBlock { Text = "调用 0", FontSize = 11.5, Foreground = InkMuted, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_hStripTunnel, 0);
+            Grid.SetColumn(_hStripTools, 1);
+            Grid.SetColumn(_hStripClients, 2);
+            Grid.SetColumn(_hStripCalls, 3);
+            sGrid.Children.Add(_hStripTunnel);
+            sGrid.Children.Add(_hStripTools);
+            sGrid.Children.Add(_hStripClients);
+            sGrid.Children.Add(_hStripCalls);
+            strip.Child = sGrid;
+            Grid.SetRow(strip, 1);
+            centerGrid.Children.Add(strip);
+
+            // Filter row
+            Grid fBar = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            fBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            fBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _hFilterRow = new StackPanel { Orientation = Orientation.Horizontal };
+            AddFilterButton("全部", "all");
+            AddFilterButton("文件写入", "write");
+            AddFilterButton("读取搜索", "read");
+            AddFilterButton("授权与任务", "system_auth");
+            Grid.SetColumn(_hFilterRow, 0);
+            fBar.Children.Add(_hFilterRow);
+            Button restartSmall = MakeBtn("重启隧道", BgCard, BorderSubtle, InkMuted, 24, 11, 9);
+            restartSmall.Click += async delegate { await RestartTunnelAsync(false); };
+            Grid.SetColumn(restartSmall, 1);
+            fBar.Children.Add(restartSmall);
+            Grid.SetRow(fBar, 2);
+            centerGrid.Children.Add(fBar);
+
+            // Timeline scroll
+            _hTimelineScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            _hTimelinePanel = new StackPanel { Margin = new Thickness(0, 0, 4, 8) };
+            _hTimelineScroll.Content = _hTimelinePanel;
+            Grid.SetRow(_hTimelineScroll, 3);
+            centerGrid.Children.Add(_hTimelineScroll);
+
+            // Bottom composer / prompt dock
+            Border dock = new Border
+            {
+                Background = BgCard,
+                BorderBrush = BorderStrong,
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(16, 14, 16, 14),
-                Margin = new Thickness(0, 8, 0, 0)
+                Padding = new Thickness(14, 10, 12, 10),
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+            Grid dGrid = new Grid();
+            dGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            dGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _hComposerHint = new TextBlock
+            {
+                Text = "提示：直接复制当前任务指令发给 Gemini，它会自动发现目录并按当前权限操作。",
+                FontSize = 12,
+                Foreground = InkSecondary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0)
+            };
+            Grid.SetColumn(_hComposerHint, 0);
+            dGrid.Children.Add(_hComposerHint);
+            Button copyPromptBtn = MakeBtn("复制任务指令给 Gemini", CeruleanBtn, CeruleanBtn, Brushes.White, 30, 12, 12);
+            copyPromptBtn.FontWeight = FontWeights.SemiBold;
+            copyPromptBtn.Click += delegate { CopyTaskPrompt(); };
+            Grid.SetColumn(copyPromptBtn, 1);
+            dGrid.Children.Add(copyPromptBtn);
+            dock.Child = dGrid;
+            Grid.SetRow(dock, 4);
+            centerGrid.Children.Add(dock);
+
+            Grid.SetColumn(centerGrid, 1);
+            layout.Children.Add(centerGrid);
+
+            // RIGHT INSPECTOR: Live Files & Tool Permissions
+            Border rightPane = new Border { Background = BgSidebar, BorderBrush = BorderSubtle, BorderThickness = new Thickness(1, 0, 0, 0) };
+            Grid rGrid = new Grid { Margin = new Thickness(14, 16, 14, 14) };
+            rGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Header
+            rGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Breadcrumb + nav
+            rGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // File list
+            rGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Preview
+            rGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Tool matrix
+
+            Grid rHead = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            rHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rHead.Children.Add(new TextBlock { Text = "任务文件", FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = InkPrimary, VerticalAlignment = VerticalAlignment.Center });
+            _hInspectorPermWrap = new Border { Background = EmeraldBg, BorderBrush = Emerald, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 2, 7, 2) };
+            _hInspectorPermBadge = new TextBlock { Text = "读写", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Emerald };
+            _hInspectorPermWrap.Child = _hInspectorPermBadge;
+            Grid.SetColumn(_hInspectorPermWrap, 1);
+            rHead.Children.Add(_hInspectorPermWrap);
+            Grid.SetRow(rHead, 0);
+            rGrid.Children.Add(rHead);
+
+            Grid rNav = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            rNav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rNav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _hBreadcrumb = new TextBlock { Text = "/", FontFamily = FontMono, FontSize = 11, Foreground = InkMuted, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            StackPanel rNavBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            Button upBtn = MakeBtn("上级", BgCard, BorderSubtle, InkSecondary, 23, 10.5, 7);
+            upBtn.Margin = new Thickness(4, 0, 4, 0);
+            upBtn.Click += async delegate
+            {
+                if (_inspectorParent != null)
+                {
+                    _inspectorRelPath = _inspectorParent;
+                    await RefreshInspectorFilesAsync();
+                }
+            };
+            Button refBtn = MakeBtn("刷新", BgCard, BorderSubtle, InkSecondary, 23, 10.5, 7);
+            refBtn.Click += async delegate { await RefreshInspectorFilesAsync(); };
+            rNavBtns.Children.Add(upBtn);
+            rNavBtns.Children.Add(refBtn);
+            Grid.SetColumn(_hBreadcrumb, 0);
+            Grid.SetColumn(rNavBtns, 1);
+            rNav.Children.Add(_hBreadcrumb);
+            rNav.Children.Add(rNavBtns);
+            Grid.SetRow(rNav, 1);
+            rGrid.Children.Add(rNav);
+
+            ScrollViewer fScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            _hFileList = new StackPanel();
+            fScroll.Content = _hFileList;
+            Grid.SetRow(fScroll, 2);
+            rGrid.Children.Add(fScroll);
+
+            // Compact inline preview
+            _hPreviewBox = new Border
+            {
+                Background = BgInset,
+                BorderBrush = BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(8),
+                Margin = new Thickness(0, 8, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            StackPanel pvStack = new StackPanel();
+            Grid pvHead = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            pvHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pvHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _hPreviewTitle = new TextBlock { FontFamily = FontMono, FontSize = 10.5, Foreground = Cerulean, TextTrimming = TextTrimming.CharacterEllipsis };
+            Button closePv = new Button { Content = "×", Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = InkMuted, Cursor = Cursors.Hand, Padding = new Thickness(4, 0, 0, 0) };
+            closePv.Click += delegate { _hPreviewBox.Visibility = Visibility.Collapsed; };
+            Grid.SetColumn(_hPreviewTitle, 0);
+            Grid.SetColumn(closePv, 1);
+            pvHead.Children.Add(_hPreviewTitle);
+            pvHead.Children.Add(closePv);
+            pvStack.Children.Add(pvHead);
+            _hPreviewText = new TextBox
+            {
+                Height = 110,
+                IsReadOnly = true,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = InkSecondary,
+                FontFamily = FontMono,
+                FontSize = 10.5,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                TextWrapping = TextWrapping.NoWrap
+            };
+            pvStack.Children.Add(_hPreviewText);
+            _hPreviewBox.Child = pvStack;
+            Grid.SetRow(_hPreviewBox, 3);
+            rGrid.Children.Add(_hPreviewBox);
+
+            // Tool permission matrix
+            StackPanel matrixBox = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+            matrixBox.Children.Add(new Border { Height = 1, Background = BorderSubtle, Margin = new Thickness(0, 0, 0, 10) });
+            matrixBox.Children.Add(new TextBlock { Text = "MCP 工具权限快照", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = InkMuted, Margin = new Thickness(0, 0, 0, 7) });
+            _hToolMatrix = new WrapPanel();
+            matrixBox.Children.Add(_hToolMatrix);
+            Grid.SetRow(matrixBox, 4);
+            rGrid.Children.Add(matrixBox);
+
+            rightPane.Child = rGrid;
+            Grid.SetColumn(rightPane, 2);
+            layout.Children.Add(rightPane);
+
+            return layout;
+        }
+
+        private void AddFilterButton(string label, string key)
+        {
+            Button b = MakeBtn(label, key == _activeFilter ? Freeze(26, 48, 78) : Brushes.Transparent, key == _activeFilter ? Cerulean : BorderSubtle, key == _activeFilter ? Cerulean : InkMuted, 24, 11, 10);
+            b.Tag = key;
+            b.Margin = new Thickness(0, 0, 6, 0);
+            b.Click += delegate
+            {
+                _activeFilter = key;
+                foreach (UIElement el in _hFilterRow.Children)
+                {
+                    Button fb = el as Button;
+                    if (fb == null) continue;
+                    bool on = Convert.ToString(fb.Tag) == _activeFilter;
+                    fb.Background = on ? Freeze(26, 48, 78) : Brushes.Transparent;
+                    fb.BorderBrush = on ? Cerulean : BorderSubtle;
+                    fb.Foreground = on ? Cerulean : InkMuted;
+                }
+                RenderTimeline();
+            };
+            _hFilterRow.Children.Add(b);
+        }
+
+        // ==================== SETTINGS & LOGS OVERLAY ====================
+
+        private Border BuildSettingsOverlay()
+        {
+            Border dim = new Border { Background = new SolidColorBrush(Color.FromArgb(185, 5, 8, 12)) };
+            Border modal = new Border
+            {
+                Width = 640,
+                MaxHeight = 560,
+                Background = BgCard,
+                BorderBrush = BorderStrong,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(22, 18, 22, 18),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
 
             StackPanel stack = new StackPanel();
+            Grid head = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            head.Children.Add(new TextBlock { Text = "设置与运行日志", FontSize = 16.5, FontWeight = FontWeights.Bold, Foreground = InkPrimary });
+            Button closeBtn = MakeBtn("关闭", BgInset, BorderSubtle, InkPrimary, 26, 12, 10);
+            closeBtn.Click += delegate { _settingsModalOpen = false; _settingsOverlay.Visibility = Visibility.Collapsed; };
+            Grid.SetColumn(closeBtn, 1);
+            head.Children.Add(closeBtn);
+            stack.Children.Add(head);
 
-            // CF status row
+            // CF status
             Grid cfRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             cfRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             cfRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            StackPanel cfLeft = new StackPanel();
-            cfLeft.Children.Add(new TextBlock
+            StackPanel cfL = new StackPanel();
+            cfL.Children.Add(new TextBlock { Text = "Cloudflare 环境", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = InkPrimary });
+            _sCfInfo = new TextBlock { FontFamily = FontMono, FontSize = 11, Foreground = InkMuted, TextTrimming = TextTrimming.CharacterEllipsis };
+            cfL.Children.Add(_sCfInfo);
+            Grid.SetColumn(cfL, 0);
+            cfRow.Children.Add(cfL);
+            _sRedownloadCfBtn = MakeBtn("重新下载 CF", BgInset, BorderSubtle, InkPrimary, 28, 11.5, 10);
+            _sRedownloadCfBtn.Click += async delegate
             {
-                Text = "Cloudflare 环境",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = InkPrimary
-            });
-            _cfInfoText = new TextBlock
-            {
-                Text = "检测中...",
-                FontFamily = FontMono,
-                FontSize = 11.5,
-                Foreground = InkMuted,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                _settingsModalOpen = false;
+                _settingsOverlay.Visibility = Visibility.Collapsed;
+                SwitchView(false);
+                await InitializeAndAutoStartAsync(true);
             };
-            cfLeft.Children.Add(_cfInfoText);
-            Grid.SetColumn(cfLeft, 0);
-            cfRow.Children.Add(cfLeft);
-
-            _redownloadCfBtn = MakeSmallButton("重新下载 CF");
-            _redownloadCfBtn.Click += async delegate { await RestartTunnelAsync(true); };
-            Grid.SetColumn(_redownloadCfBtn, 1);
-            cfRow.Children.Add(_redownloadCfBtn);
+            Grid.SetColumn(_sRedownloadCfBtn, 1);
+            cfRow.Children.Add(_sRedownloadCfBtn);
             stack.Children.Add(cfRow);
 
-            // Tunnel mode + manual domain
-            Grid modeRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-            modeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
-            modeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            modeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            _providerCombo = new ComboBox
-            {
-                Height = 30,
-                Margin = new Thickness(0, 0, 8, 0),
-                FontSize = 12
-            };
-            _providerCombo.Items.Add(new ComboBoxItem { Content = "自动（优先 Cloudflare）", Tag = "auto" });
-            _providerCombo.Items.Add(new ComboBoxItem { Content = "仅 Cloudflare", Tag = "cloudflare" });
-            _providerCombo.Items.Add(new ComboBoxItem { Content = "仅 localhost.run", Tag = "localhost.run" });
-            _providerCombo.SelectedIndex = 0;
-            _providerCombo.SelectionChanged += async delegate
+            // Tunnel provider + manual URL
+            Grid mRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            mRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
+            mRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            mRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _sProviderCombo = new ComboBox { Height = 28, Margin = new Thickness(0, 0, 8, 0), FontSize = 12 };
+            _sProviderCombo.Items.Add(new ComboBoxItem { Content = "自动（优先 Cloudflare）", Tag = "auto" });
+            _sProviderCombo.Items.Add(new ComboBoxItem { Content = "仅 Cloudflare", Tag = "cloudflare" });
+            _sProviderCombo.Items.Add(new ComboBoxItem { Content = "仅 localhost.run", Tag = "localhost.run" });
+            _sProviderCombo.SelectedIndex = 0;
+            _sProviderCombo.SelectionChanged += async delegate
             {
                 if (_updatingControls) return;
-                ComboBoxItem item = _providerCombo.SelectedItem as ComboBoxItem;
+                ComboBoxItem item = _sProviderCombo.SelectedItem as ComboBoxItem;
                 if (item != null)
                 {
                     _currentProvider = Convert.ToString(item.Tag);
-                    Dictionary<string, object> patch = new Dictionary<string, object>();
-                    patch["tunnelProvider"] = _currentProvider;
-                    await SafeActionAsync(delegate { return _backend.UpdateConfigAsync(patch); }, null);
+                    Dictionary<string, object> p = new Dictionary<string, object>();
+                    p["tunnelProvider"] = _currentProvider;
+                    await SafeCallAsync(delegate { return _backend.UpdateConfigAsync(p); }, null);
                 }
             };
-            Grid.SetColumn(_providerCombo, 0);
-            modeRow.Children.Add(_providerCombo);
-
-            _manualUrlBox = new TextBox
+            Grid.SetColumn(_sProviderCombo, 0);
+            mRow.Children.Add(_sProviderCombo);
+            _sManualUrlBox = new TextBox { Height = 28, Background = BgInset, Foreground = InkPrimary, BorderBrush = BorderSubtle, BorderThickness = new Thickness(1), Padding = new Thickness(8, 4, 8, 4), FontFamily = FontMono, FontSize = 11.5, Margin = new Thickness(0, 0, 8, 0) };
+            Grid.SetColumn(_sManualUrlBox, 1);
+            mRow.Children.Add(_sManualUrlBox);
+            Button applyBtn = MakeBtn("应用固定域名", BgInset, BorderSubtle, InkPrimary, 28, 11.5, 10);
+            applyBtn.Click += async delegate
             {
-                Height = 30,
-                Background = BgInset,
-                Foreground = InkPrimary,
-                BorderBrush = BorderSubtle,
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 5, 8, 5),
-                FontFamily = FontMono,
-                FontSize = 12,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
-                ToolTip = "可选：填入自定义固定 HTTPS 隧道地址"
+                await SafeCallAsync(delegate { return _backend.SetManualTunnelAsync((_sManualUrlBox.Text ?? string.Empty).Trim()); }, "已更新隧道域名配置");
+                await RefreshStatusAsync();
             };
-            Grid.SetColumn(_manualUrlBox, 1);
-            modeRow.Children.Add(_manualUrlBox);
+            Grid.SetColumn(applyBtn, 2);
+            mRow.Children.Add(applyBtn);
+            stack.Children.Add(mRow);
 
-            Button applyManualBtn = MakeSmallButton("应用固定域名");
-            applyManualBtn.Click += async delegate
-            {
-                string val = (_manualUrlBox.Text ?? string.Empty).Trim();
-                await SafeActionAsync(delegate { return _backend.SetManualTunnelAsync(val); },
-                    string.IsNullOrEmpty(val) ? "已清除固定域名" : "已应用固定域名");
-                await RefreshStatusAndLogsAsync();
-            };
-            Grid.SetColumn(applyManualBtn, 2);
-            modeRow.Children.Add(applyManualBtn);
-            stack.Children.Add(modeRow);
-
-            // Security / actions row
-            StackPanel actRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 0, 0, 10)
-            };
-
-            Button regenBtn = MakeSmallButton("重新生成口令");
+            // Actions
+            StackPanel act = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+            Button regenBtn = MakeBtn("重新生成口令", BgInset, BorderSubtle, Amber, 28, 11.5, 10);
             regenBtn.Margin = new Thickness(0, 0, 8, 0);
-            regenBtn.Click += async delegate { await RegenerateTokenWithConfirmAsync(); };
-            actRow.Children.Add(regenBtn);
+            regenBtn.Click += async delegate { await RegenerateTokenAsync(); };
+            Button revBtn = MakeBtn("吊销全部授权", BgInset, BorderSubtle, Coral, 28, 11.5, 10);
+            revBtn.Margin = new Thickness(0, 0, 8, 0);
+            revBtn.Click += async delegate { await RevokeAllAsync(); };
+            Button agyBtn = MakeBtn("写入 Antigravity 配置", BgInset, BorderSubtle, InkSecondary, 28, 11.5, 10);
+            agyBtn.Margin = new Thickness(0, 0, 10, 0);
+            agyBtn.Click += async delegate { await SafeCallAsync(delegate { return _backend.ApplyAntigravityAsync(); }, "已写入 Antigravity mcp_config.json（已自动备份）"); };
+            _sOauthSummary = new TextBlock { FontSize = 11, Foreground = InkMuted, VerticalAlignment = VerticalAlignment.Center };
+            act.Children.Add(regenBtn);
+            act.Children.Add(revBtn);
+            act.Children.Add(agyBtn);
+            act.Children.Add(_sOauthSummary);
+            stack.Children.Add(act);
 
-            Button revokeBtn = MakeSmallButton("吊销全部授权");
-            revokeBtn.Margin = new Thickness(0, 0, 8, 0);
-            revokeBtn.Click += async delegate { await RevokeAllWithConfirmAsync(); };
-            actRow.Children.Add(revokeBtn);
-
-            Button agyBtn = MakeSmallButton("写入 Antigravity 配置");
-            agyBtn.Margin = new Thickness(0, 0, 12, 0);
-            agyBtn.Click += async delegate
-            {
-                await SafeActionAsync(delegate { return _backend.ApplyAntigravityAsync(); },
-                    "已写入本机 Antigravity mcp_config.json（已自动备份）");
-            };
-            actRow.Children.Add(agyBtn);
-
-            _oauthSummaryText = new TextBlock
-            {
-                Text = "已授权: 0",
-                FontSize = 11.5,
-                Foreground = InkMuted,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            actRow.Children.Add(_oauthSummaryText);
-            stack.Children.Add(actRow);
-
-            // Logs header
-            Grid logHead = new Grid { Margin = new Thickness(0, 2, 0, 6) };
-            logHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            logHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            logHead.Children.Add(new TextBlock
-            {
-                Text = "运行日志",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = InkMuted,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            Button copyLogBtn = MakeSmallButton("复制日志");
-            copyLogBtn.Click += delegate
-            {
-                try
-                {
-                    System.Windows.Clipboard.SetText(_logBox.Text ?? string.Empty);
-                    copyLogBtn.Content = "已复制";
-                    DispatcherTimer t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-                    t.Tick += delegate { t.Stop(); copyLogBtn.Content = "复制日志"; };
-                    t.Start();
-                }
-                catch { }
-            };
+            // Log box
+            Grid lHead = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            lHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            lHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            lHead.Children.Add(new TextBlock { Text = "实时日志", FontSize = 12, Foreground = InkMuted, VerticalAlignment = VerticalAlignment.Center });
+            Button copyLogBtn = MakeBtn("复制日志", BgInset, BorderSubtle, InkSecondary, 24, 11, 9);
+            copyLogBtn.Click += delegate { try { System.Windows.Clipboard.SetText(_sLogBox.Text ?? string.Empty); } catch { } };
             Grid.SetColumn(copyLogBtn, 1);
-            logHead.Children.Add(copyLogBtn);
-            stack.Children.Add(logHead);
+            lHead.Children.Add(copyLogBtn);
+            stack.Children.Add(lHead);
 
-            _logBox = new TextBox
+            _sLogBox = new TextBox
             {
-                Height = 140,
+                Height = 200,
                 IsReadOnly = true,
-                TextWrapping = TextWrapping.NoWrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Background = BgInset,
-                Foreground = Freeze(185, 200, 220),
+                Foreground = InkSecondary,
                 BorderBrush = BorderSubtle,
                 BorderThickness = new Thickness(1),
                 FontFamily = FontMono,
-                FontSize = 11,
-                Padding = new Thickness(8)
+                FontSize = 10.5,
+                Padding = new Thickness(8),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
             };
-            stack.Children.Add(_logBox);
+            stack.Children.Add(_sLogBox);
 
-            panel.Child = stack;
-            return panel;
+            modal.Child = stack;
+            dim.Child = modal;
+            return dim;
         }
 
-        private Button MakeBigButton(string text, Brush bg, Brush hoverBg, Brush fg, double width)
+        private void OpenSettingsOverlay()
+        {
+            _settingsModalOpen = true;
+            _settingsOverlay.Visibility = Visibility.Visible;
+            Task t = RefreshLogsAsync();
+        }
+
+        // ==================== UI FACTORIES ====================
+
+        private Border MakePill(string text, Brush bg, Brush border, Brush fg, double fontSize)
+        {
+            Border b = new Border
+            {
+                Background = bg,
+                BorderBrush = border,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(7, 2, 7, 2),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            b.Child = new TextBlock { Text = text, FontSize = fontSize, FontWeight = FontWeights.Bold, Foreground = fg };
+            return b;
+        }
+
+        private Button MakeBigBtn(string text, Brush bg, Brush hoverBg, Brush fg, double width)
         {
             Button btn = new Button
             {
                 Content = text,
-                Width = width,
                 Height = 46,
                 Background = bg,
                 Foreground = fg,
@@ -1015,240 +1258,150 @@ namespace LocalShareMCP
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand
             };
-
+            if (!double.IsNaN(width)) btn.Width = width;
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
-            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
-            border.Name = "bd";
-            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
-            border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background")
-            {
-                RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
-            });
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
             cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-            border.AppendChild(cp);
-            tpl.VisualTree = border;
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
             btn.Template = tpl;
-
-            btn.MouseEnter += delegate
-            {
-                if (btn.Background == bg) btn.Background = hoverBg;
-            };
-            btn.MouseLeave += delegate
-            {
-                if (btn.Background == hoverBg) btn.Background = bg;
-            };
+            btn.MouseEnter += delegate { if (btn.Background == bg) btn.Background = hoverBg; };
+            btn.MouseLeave += delegate { if (btn.Background == hoverBg) btn.Background = bg; };
             return btn;
         }
 
-        private Button MakeSmallButton(string text)
+        private Button MakeBtn(string text, Brush bg, Brush border, Brush fg, double height, double fontSize, double padX)
         {
             Button btn = new Button
             {
                 Content = text,
-                Height = 28,
-                Padding = new Thickness(10, 0, 10, 0),
-                Background = Freeze(32, 42, 56),
-                Foreground = InkPrimary,
-                BorderBrush = BorderSubtle,
+                Height = height,
+                Background = bg,
+                BorderBrush = border,
+                Foreground = fg,
                 BorderThickness = new Thickness(1),
-                FontSize = 12,
+                FontSize = fontSize,
+                Padding = new Thickness(padX, 0, padX, 0),
                 Cursor = Cursors.Hand
             };
-
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
-            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
-            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
-            border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            border.SetValue(Border.PaddingProperty, new Thickness(10, 0, 10, 0));
-            border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background")
-            {
-                RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
-            });
-            border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush")
-            {
-                RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
-            });
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            bd.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
             cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-            border.AppendChild(cp);
-            tpl.VisualTree = border;
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
             btn.Template = tpl;
             return btn;
         }
 
-        private void ToggleDrawer()
-        {
-            _drawerOpen = !_drawerOpen;
-            _drawerPanel.Visibility = _drawerOpen ? Visibility.Visible : Visibility.Collapsed;
-            _drawerToggleBtn.Content = _drawerOpen
-                ? "▾  收起更多设置 / 日志"
-                : "▸  更多设置 / 日志（CF 环境 · 备用通道 · 重置口令）";
-        }
-
-        // ==================== STARTUP & AUTO CF SETUP ====================
+        // ==================== INIT & POLLING ====================
 
         private async Task InitializeAndAutoStartAsync(bool forceRedownloadCf)
         {
             if (_isBusyStarting) return;
             _isBusyStarting = true;
-            _restartBtn.IsEnabled = false;
-            _redownloadCfBtn.IsEnabled = false;
-
+            _cRestartBtn.IsEnabled = false;
             try
             {
-                SetBanner(Amber, "正在初始化本地服务...", "准备 MCP 沙箱与 OAuth 2.1 接口");
+                SetConnectBanner(Amber, "正在初始化本地服务...", "准备 MCP 沙箱与 OAuth 2.1 接口");
 
-                // 1) Auto-check and auto-download official cloudflared.exe if missing
-                string existingCf = CfInstaller.LocateExisting(_dataDir);
-                if (string.IsNullOrEmpty(existingCf) || forceRedownloadCf)
+                string cf = CfInstaller.LocateExisting(_dataDir);
+                if (string.IsNullOrEmpty(cf) || forceRedownloadCf)
                 {
-                    _progressContainer.Visibility = Visibility.Visible;
-                    _progressBar.Value = 0;
-                    SetBanner(Cerulean, "正在自动配置 Cloudflare 环境...", "首次运行需下载一次官方 cloudflared 组件");
-
+                    _cProgressContainer.Visibility = Visibility.Visible;
+                    _cProgressBar.Value = 0;
+                    SetConnectBanner(Cerulean, "正在自动配置 Cloudflare 环境...", "首次使用需下载一次官方 cloudflared 组件");
                     Progress<CfDownloadProgress> prog = new Progress<CfDownloadProgress>(delegate(CfDownloadProgress p)
                     {
-                        _progressBar.Value = p.Percent;
+                        _cProgressBar.Value = p.Percent;
                         string detail = p.Message;
                         if (p.TotalBytes > 0)
                         {
-                            double gotMb = p.DownloadedBytes / 1048576.0;
-                            double totMb = p.TotalBytes / 1048576.0;
-                            double spdMb = p.BytesPerSecond / 1048576.0;
                             detail = string.Format("{0} {1}%  ({2:F1} / {3:F1} MB{4})",
-                                p.Message,
-                                p.Percent,
-                                gotMb,
-                                totMb,
-                                spdMb > 0.05 ? string.Format(" · {0:F1} MB/s", spdMb) : string.Empty);
+                                p.Message, p.Percent,
+                                p.DownloadedBytes / 1048576.0, p.TotalBytes / 1048576.0,
+                                p.BytesPerSecond > 52428 ? string.Format(" · {0:F1} MB/s", p.BytesPerSecond / 1048576.0) : string.Empty);
                         }
-                        _progressLabel.Text = detail;
+                        _cProgressLabel.Text = detail;
                     });
-
                     try
                     {
-                        existingCf = await CfInstaller.EnsureInstalledAsync(_dataDir, forceRedownloadCf, prog, _lifetimeCts.Token);
-                        _currentCfPath = existingCf;
+                        cf = await CfInstaller.EnsureInstalledAsync(_dataDir, forceRedownloadCf, prog, _lifetimeCts.Token);
+                        _currentCfPath = cf;
                     }
                     catch (Exception dlEx)
                     {
-                        AppendLocalLog("[CF] 自动下载失败: " + dlEx.Message + "（将尝试使用备用通道 localhost.run）");
-                        SetBanner(Amber, "Cloudflare 下载失败，切换备用通道...", dlEx.Message);
+                        SetConnectBanner(Amber, "Cloudflare 下载失败，切换备用通道...", dlEx.Message);
                     }
                     finally
                     {
-                        _progressContainer.Visibility = Visibility.Collapsed;
+                        _cProgressContainer.Visibility = Visibility.Collapsed;
                     }
                 }
                 else
                 {
-                    _currentCfPath = existingCf;
+                    _currentCfPath = cf;
                 }
 
-                // 2) Start embedded backend core if not running
                 _backend.CloudflaredPath = _currentCfPath;
                 if (!_backend.IsRunning)
                 {
-                    SetBanner(Amber, "正在启动本地 MCP 服务...", "绑定 127.0.0.1（管理接口仅本机隔离）");
+                    SetConnectBanner(Amber, "正在启动本地 MCP 服务...", "绑定 127.0.0.1（管理接口仅本机隔离）");
                     await _backend.StartAsync(_lifetimeCts.Token);
                 }
 
-                // 3) Load token + initial status
                 _currentToken = await _backend.GetTokenAsync();
                 RenderTokenText();
-                await RefreshStatusAndLogsAsync();
+                await LoadTasksAsync();
+                await RefreshStatusAsync();
+                await RefreshActivityAsync();
+                if (_inHarnessMode) await RefreshInspectorFilesAsync();
 
-                // 4) Auto-start tunnel if no manual URL configured
                 if (string.IsNullOrWhiteSpace(_currentPublicUrl) || forceRedownloadCf)
                 {
-                    SetBanner(Cerulean, "正在建立公网 HTTPS 隧道...", "连接 Cloudflare 中，通常需要 3~8 秒");
+                    SetConnectBanner(Cerulean, "正在建立公网 HTTPS 隧道...", "连接 Cloudflare 中，通常需要 3~8 秒");
                     await _backend.StartTunnelAsync(_currentProvider);
                 }
 
-                await RefreshStatusAndLogsAsync();
+                await RefreshStatusAsync();
+                await RefreshActivityAsync();
             }
             catch (Exception ex)
             {
-                SetBanner(Coral, "启动出错", ex.Message);
-                AppendLocalLog("[error] " + ex.Message);
+                SetConnectBanner(Coral, "启动出错", ex.Message);
             }
             finally
             {
                 _isBusyStarting = false;
-                _restartBtn.IsEnabled = true;
-                _redownloadCfBtn.IsEnabled = true;
+                _cRestartBtn.IsEnabled = true;
             }
         }
 
-        private async Task RestartTunnelAsync(bool forceRedownloadCf)
+        private async Task PollTickAsync()
         {
-            if (forceRedownloadCf || string.IsNullOrEmpty(CfInstaller.LocateExisting(_dataDir)))
-            {
-                await InitializeAndAutoStartAsync(forceRedownloadCf);
-                return;
-            }
-            _restartBtn.IsEnabled = false;
-            try
-            {
-                SetBanner(Cerulean, "正在重启公网隧道...", "请稍候...");
-                await _backend.StartTunnelAsync(_currentProvider);
-                await RefreshStatusAndLogsAsync();
-            }
-            catch (Exception ex)
-            {
-                SetBanner(Coral, "隧道启动失败", ex.Message);
-            }
-            finally
-            {
-                _restartBtn.IsEnabled = true;
-            }
+            if (!_backend.IsRunning) return;
+            await RefreshStatusAsync();
+            await RefreshActivityAsync();
+            if (_settingsModalOpen) await RefreshLogsAsync();
         }
 
-        private async Task ToggleTunnelRunningAsync()
-        {
-            try
-            {
-                if (_lastTunnelStatus == "connected" || _lastTunnelStatus == "starting")
-                {
-                    await _backend.StopTunnelAsync();
-                }
-                else
-                {
-                    await RestartTunnelAsync(false);
-                }
-                await RefreshStatusAndLogsAsync();
-            }
-            catch (Exception ex)
-            {
-                SetBanner(Coral, "操作失败", ex.Message);
-            }
-        }
-
-        private async Task RefreshStatusAndLogsAsync()
+        private async Task RefreshStatusAsync()
         {
             if (!_backend.IsRunning) return;
             try
             {
                 Dictionary<string, object> st = await _backend.GetStatusAsync();
                 ApplyStatus(st);
-
-                if (_drawerOpen)
-                {
-                    List<string> serverLines = await _backend.GetLogsAsync("server", 80);
-                    List<string> tunnelLines = await _backend.GetLogsAsync("tunnel", 80);
-                    StringBuilder sb = new StringBuilder();
-                    foreach (string s in tunnelLines) sb.AppendLine(s);
-                    foreach (string s in serverLines) sb.AppendLine(s);
-                    string text = sb.ToString();
-                    if (_logBox.Text != text)
-                    {
-                        _logBox.Text = text;
-                        _logBox.ScrollToEnd();
-                    }
-                }
             }
             catch { }
         }
@@ -1264,45 +1417,77 @@ namespace LocalShareMCP
             string cfPath = st.ContainsKey("cloudflaredPath") ? Convert.ToString(st["cloudflaredPath"]) : string.Empty;
             if (!string.IsNullOrEmpty(cfPath)) _currentCfPath = cfPath;
 
-            _rootPathText.Text = _currentRoot;
-            UpdateWriteToggleVisual();
-
-            _updatingControls = true;
-            for (int i = 0; i < _providerCombo.Items.Count; i++)
+            // Tools snapshot
+            _enabledTools.Clear();
+            if (st.ContainsKey("tools") && st["tools"] is System.Collections.IEnumerable && !(st["tools"] is string))
             {
-                ComboBoxItem item = _providerCombo.Items[i] as ComboBoxItem;
-                if (item != null && Convert.ToString(item.Tag) == _currentProvider)
+                foreach (object item in (System.Collections.IEnumerable)st["tools"])
                 {
-                    _providerCombo.SelectedIndex = i;
-                    break;
+                    Dictionary<string, object> td = item as Dictionary<string, object>;
+                    if (td != null && td.ContainsKey("enabled") && Convert.ToBoolean(td["enabled"]))
+                        _enabledTools.Add(Convert.ToString(td["name"]));
                 }
-            }
-            if (!_manualUrlBox.IsFocused && _manualUrlBox.Text != manualUrl)
-            {
-                _manualUrlBox.Text = manualUrl;
-            }
-            _updatingControls = false;
-
-            if (!string.IsNullOrEmpty(_currentCfPath) && File.Exists(_currentCfPath))
-            {
-                double mb = new FileInfo(_currentCfPath).Length / 1048576.0;
-                _cfInfoText.Text = string.Format("已就绪 ({0:F1} MB) · {1}", mb, _currentCfPath);
-                _cfInfoText.Foreground = Emerald;
-            }
-            else
-            {
-                _cfInfoText.Text = "未检测到 cloudflared.exe（点击右侧自动下载）";
-                _cfInfoText.Foreground = Amber;
             }
 
             if (st.ContainsKey("oauthCounts") && st["oauthCounts"] is Dictionary<string, object>)
             {
                 Dictionary<string, object> oc = (Dictionary<string, object>)st["oauthCounts"];
-                int clients = oc.ContainsKey("clients") ? Convert.ToInt32(oc["clients"]) : 0;
-                int refresh = oc.ContainsKey("refreshTokens") ? Convert.ToInt32(oc["refreshTokens"]) : 0;
-                _oauthSummaryText.Text = string.Format("已授权客户端: {0}  ·  有效令牌: {1}", clients, refresh);
+                _oauthClientsCount = oc.ContainsKey("clients") ? Convert.ToInt32(oc["clients"]) : 0;
+                _oauthRefreshCount = oc.ContainsKey("refreshTokens") ? Convert.ToInt32(oc["refreshTokens"]) : 0;
+                int accessNow = oc.ContainsKey("accessTokens") ? Convert.ToInt32(oc["accessTokens"]) : 0;
+                if (_baselineAccessTokens < 0) _baselineAccessTokens = accessNow;
+                else if (accessNow > _baselineAccessTokens && !_hasAutoEnteredHarness && !_inHarnessMode)
+                {
+                    _hasAutoEnteredHarness = true;
+                    SwitchView(true);
+                    ShowToast("✓ 检测到 Gemini 已授权连接，已自动进入任务工作台", Emerald);
+                }
             }
 
+            if (st.ContainsKey("stats") && st["stats"] is Dictionary<string, object>)
+            {
+                Dictionary<string, object> sc = (Dictionary<string, object>)st["stats"];
+                _totalRequests = sc.ContainsKey("totalRequests") ? Convert.ToInt32(sc["totalRequests"]) : 0;
+                _toolCalls = sc.ContainsKey("toolCalls") ? Convert.ToInt32(sc["toolCalls"]) : 0;
+                if (_baselineRequests < 0) _baselineRequests = _totalRequests;
+                else if (_totalRequests > _baselineRequests && !_hasAutoEnteredHarness && !_inHarnessMode)
+                {
+                    _hasAutoEnteredHarness = true;
+                    SwitchView(true);
+                    ShowToast("✓ 检测到 Gemini 已连入 MCP，已自动进入任务工作台", Emerald);
+                }
+            }
+
+            // Update Stage 1 quick controls
+            _cRootText.Text = _currentRoot;
+            _cWriteTrack.Background = _currentAllowWrite ? Emerald : Freeze(72, 84, 102);
+            _cWriteThumb.HorizontalAlignment = _currentAllowWrite ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            _cWriteLabel.Text = _currentAllowWrite ? "可读写" : "只读";
+            _cWriteLabel.Foreground = _currentAllowWrite ? Emerald : Amber;
+
+            // Update settings modal controls
+            _updatingControls = true;
+            for (int i = 0; i < _sProviderCombo.Items.Count; i++)
+            {
+                ComboBoxItem ci = _sProviderCombo.Items[i] as ComboBoxItem;
+                if (ci != null && Convert.ToString(ci.Tag) == _currentProvider) { _sProviderCombo.SelectedIndex = i; break; }
+            }
+            if (!_sManualUrlBox.IsFocused && _sManualUrlBox.Text != manualUrl) _sManualUrlBox.Text = manualUrl;
+            _updatingControls = false;
+
+            if (!string.IsNullOrEmpty(_currentCfPath) && File.Exists(_currentCfPath))
+            {
+                _sCfInfo.Text = string.Format("已就绪 ({0:F1} MB) · {1}", new FileInfo(_currentCfPath).Length / 1048576.0, _currentCfPath);
+                _sCfInfo.Foreground = Emerald;
+            }
+            else
+            {
+                _sCfInfo.Text = "未检测到 cloudflared.exe（点击右侧自动下载）";
+                _sCfInfo.Foreground = Amber;
+            }
+            _sOauthSummary.Text = string.Format("授权客户端 {0} · 有效令牌 {1}", _oauthClientsCount, _oauthRefreshCount);
+
+            // Tunnel state
             if (st.ContainsKey("tunnel") && st["tunnel"] is Dictionary<string, object>)
             {
                 Dictionary<string, object> tun = (Dictionary<string, object>)st["tunnel"];
@@ -1312,225 +1497,758 @@ namespace LocalShareMCP
                 string err = tun.ContainsKey("error") ? Convert.ToString(tun["error"]) : string.Empty;
 
                 _lastTunnelStatus = status;
+                _lastTunnelProvider = provider;
                 _currentPublicUrl = mcpUrl ?? string.Empty;
 
                 if (status == "connected" && !string.IsNullOrEmpty(mcpUrl))
                 {
-                    _urlTextBox.Text = mcpUrl;
-                    _urlCard.BorderBrush = provider == "localhost.run" ? Amber : Cerulean;
-                    _stopStartBtn.Content = "停止";
+                    _cUrlBox.Text = mcpUrl;
+                    _cUrlCard.BorderBrush = provider == "localhost.run" ? Amber : Cerulean;
+                    _cStopStartBtn.Content = "停止";
                     if (provider == "cloudflare")
-                    {
-                        SetBanner(Emerald, "已就绪 · 可以连接到 Gemini", "Cloudflare HTTPS 隧道运行正常");
-                        _urlHint.Text = "打开 Gemini → 自定义 MCP 连接器 → 粘贴上方地址 → 下一步";
-                    }
+                        SetConnectBanner(Emerald, "已就绪 · 可以连接到 Gemini", "Cloudflare HTTPS 隧道运行正常；连入后自动进入任务工作台");
                     else if (provider == "localhost.run")
-                    {
-                        SetBanner(Amber, "已就绪（备用通道）", "当前走 localhost.run，可能限速或轮换域名，建议用 Cloudflare");
-                        _urlHint.Text = "已连接备用通道，建议展开下方检查 Cloudflare 环境";
-                    }
+                        SetConnectBanner(Amber, "已就绪（备用通道）", "当前走 localhost.run，可能较慢，建议用 Cloudflare");
                     else
-                    {
-                        SetBanner(Emerald, "已就绪 · 使用固定域名", "手动隧道地址已生效");
-                    }
+                        SetConnectBanner(Emerald, "已就绪 · 使用固定域名", "手动隧道地址已生效");
                 }
                 else if (status == "starting" || (_isBusyStarting && string.IsNullOrEmpty(mcpUrl)))
                 {
-                    _urlTextBox.Text = "正在建立公网 HTTPS 地址，请稍候...";
-                    _stopStartBtn.Content = "停止";
-                    if (!_isBusyStarting) SetBanner(Cerulean, "正在建立公网 HTTPS 隧道...", "连接 " + provider + " 中...");
+                    _cUrlBox.Text = "正在建立公网 HTTPS 地址，请稍候...";
+                    _cStopStartBtn.Content = "停止";
+                    if (!_isBusyStarting) SetConnectBanner(Cerulean, "正在建立公网 HTTPS 隧道...", "连接 " + provider + " 中...");
                 }
                 else if (status == "error")
                 {
-                    _urlTextBox.Text = "隧道未连接（点击右上角「重启隧道」）";
-                    _stopStartBtn.Content = "启动";
-                    if (!_isBusyStarting) SetBanner(Coral, "隧道连接失败", string.IsNullOrEmpty(err) ? "请检查网络或代理" : err);
+                    _cUrlBox.Text = "隧道未连接（点击右上角「重启隧道」）";
+                    _cStopStartBtn.Content = "启动";
+                    if (!_isBusyStarting) SetConnectBanner(Coral, "隧道连接失败", string.IsNullOrEmpty(err) ? "请检查网络或代理" : err);
                 }
                 else
                 {
-                    _urlTextBox.Text = "已停止（点击右上角「启动」恢复）";
-                    _stopStartBtn.Content = "启动";
-                    if (!_isBusyStarting) SetBanner(InkMuted, "服务待机中", string.IsNullOrEmpty(err) ? "点击「启动」重新生成 Gemini 地址" : err);
+                    _cUrlBox.Text = "已停止（点击右上角「启动」恢复）";
+                    _cStopStartBtn.Content = "启动";
+                    if (!_isBusyStarting) SetConnectBanner(InkMuted, "服务待机中", string.IsNullOrEmpty(err) ? "点击「启动」生成 Gemini 连接地址" : err);
                 }
+            }
+
+            if (_inHarnessMode)
+            {
+                RefreshHarnessHeader();
+                RenderToolMatrix();
             }
         }
 
-        private void SetBanner(Brush dotColor, string title, string subtitle)
+        private void SetConnectBanner(Brush dot, string title, string sub)
         {
-            _statusDot.Fill = dotColor;
-            _statusTitle.Text = title;
-            _statusSub.Text = subtitle ?? string.Empty;
+            _cStatusDot.Fill = dot;
+            _cStatusTitle.Text = title;
+            _cStatusSub.Text = sub ?? string.Empty;
         }
+
+        // ==================== TASKS (AUTO-MOUNT & AUTO-GRANT) ====================
+
+        private async Task LoadTasksAsync()
+        {
+            try
+            {
+                Dictionary<string, object> res = await _backend.GetTasksAsync();
+                _tasks.Clear();
+                if (res.ContainsKey("tasks") && res["tasks"] is System.Collections.IEnumerable && !(res["tasks"] is string))
+                {
+                    foreach (object item in (System.Collections.IEnumerable)res["tasks"])
+                    {
+                        TaskWorkspace tw = TaskWorkspace.FromDict(item as Dictionary<string, object>);
+                        if (tw != null && !string.IsNullOrEmpty(tw.Folder)) _tasks.Add(tw);
+                    }
+                }
+                if (_tasks.Count == 0 && !string.IsNullOrEmpty(_currentRoot))
+                {
+                    TaskWorkspace def = new TaskWorkspace
+                    {
+                        Id = "default",
+                        Name = GetFolderLabel(_currentRoot),
+                        Folder = _currentRoot,
+                        AllowWrite = true,
+                        CreatedAt = DateTime.UtcNow.ToString("o"),
+                        LastActiveAt = DateTime.UtcNow.ToString("o")
+                    };
+                    _tasks.Add(def);
+                    await PersistTasksAsync();
+                }
+                foreach (TaskWorkspace t in _tasks)
+                {
+                    if (string.Equals(t.Folder, _currentRoot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _activeTaskId = t.Id;
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(_activeTaskId) && _tasks.Count > 0) _activeTaskId = _tasks[0].Id;
+                RenderTaskList();
+                if (_inHarnessMode) RefreshHarnessHeader();
+            }
+            catch { }
+        }
+
+        private async Task PersistTasksAsync()
+        {
+            List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
+            foreach (TaskWorkspace t in _tasks) list.Add(t.ToDict());
+            try { await _backend.SaveTasksAsync(list); } catch { }
+        }
+
+        private static string GetFolderLabel(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) return "默认任务";
+            string trimmed = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string name = Path.GetFileName(trimmed);
+            return string.IsNullOrEmpty(name) ? trimmed : name;
+        }
+
+        private TaskWorkspace GetActiveTask()
+        {
+            foreach (TaskWorkspace t in _tasks) if (t.Id == _activeTaskId) return t;
+            return null;
+        }
+
+        private async Task CreateNewTaskAsync()
+        {
+            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "选择新任务对应的本地文件夹（切换后将自动赋予文件读写权限）";
+                if (!string.IsNullOrEmpty(_currentRoot) && Directory.Exists(_currentRoot))
+                    dlg.SelectedPath = _currentRoot;
+                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath))
+                    return;
+
+                TaskWorkspace tw = new TaskWorkspace
+                {
+                    Id = Guid.NewGuid().ToString("N").Substring(0, 12),
+                    Name = GetFolderLabel(dlg.SelectedPath),
+                    Folder = dlg.SelectedPath,
+                    AllowWrite = true, // Harness task default: auto-grant file read/write permission!
+                    CreatedAt = DateTime.UtcNow.ToString("o"),
+                    LastActiveAt = DateTime.UtcNow.ToString("o")
+                };
+                _tasks.Insert(0, tw);
+                await PersistTasksAsync();
+                await SwitchToTaskAsync(tw);
+            }
+        }
+
+        private async Task SwitchToTaskAsync(TaskWorkspace tw)
+        {
+            if (tw == null) return;
+            _activeTaskId = tw.Id;
+            tw.LastActiveAt = DateTime.UtcNow.ToString("o");
+            _inspectorRelPath = ".";
+            _hPreviewBox.Visibility = Visibility.Collapsed;
+
+            // Automatically mount task directory AND grant its configured file permissions (default: READ+WRITE)!
+            Dictionary<string, object> patch = new Dictionary<string, object>();
+            patch["root"] = tw.Folder;
+            patch["allowWrite"] = tw.AllowWrite;
+            try
+            {
+                await _backend.UpdateConfigAsync(patch);
+                await _backend.PushActivityNoteAsync(
+                    "system",
+                    string.Format("已切换任务「{0}」", tw.Name),
+                    string.Format("自动挂载 {0} · {1}", tw.Folder, tw.AllowWrite ? "已自动赋予读写权限（9 工具）" : "只读权限（5 工具）"));
+                await PersistTasksAsync();
+                await RefreshStatusAsync();
+                await RefreshActivityAsync();
+                await RefreshInspectorFilesAsync();
+                RenderTaskList();
+                ShowToast(
+                    tw.AllowWrite
+                        ? string.Format("⚡ 任务「{0}」已挂载 · 自动开启文件读写权限", tw.Name)
+                        : string.Format("🔒 任务「{0}」已挂载 · 只读模式", tw.Name),
+                    tw.AllowWrite ? Emerald : Amber);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "切换任务失败：" + ex.Message, "Local Share MCP", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async Task EnterStandbyReadOnlyAsync()
+        {
+            _activeTaskId = string.Empty;
+            await SetPermissionModeAsync(false, false);
+            await _backend.PushActivityNoteAsync("system", "已进入待机只读浏览模式", "已收紧写权限（仅保留 5 个只读工具）");
+            await RefreshActivityAsync();
+            RenderTaskList();
+            ShowToast("🔒 已进入只读待机模式（写权限已关闭）", Amber);
+        }
+
+        private async Task SetPermissionModeAsync(bool allowWrite, bool updateActiveTask)
+        {
+            Dictionary<string, object> patch = new Dictionary<string, object>();
+            patch["allowWrite"] = allowWrite;
+            await SafeCallAsync(delegate { return _backend.UpdateConfigAsync(patch); }, null);
+            if (updateActiveTask)
+            {
+                TaskWorkspace active = GetActiveTask();
+                if (active != null)
+                {
+                    active.AllowWrite = allowWrite;
+                    await PersistTasksAsync();
+                }
+            }
+            await RefreshStatusAsync();
+            await RefreshActivityAsync();
+            RenderTaskList();
+        }
+
+        private async Task PickQuickFolderAsync()
+        {
+            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "选择要共享给 Gemini 的本地文件夹";
+                if (!string.IsNullOrEmpty(_currentRoot) && Directory.Exists(_currentRoot)) dlg.SelectedPath = _currentRoot;
+                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath)) return;
+                Dictionary<string, object> patch = new Dictionary<string, object>();
+                patch["root"] = dlg.SelectedPath;
+                await SafeCallAsync(delegate { return _backend.UpdateConfigAsync(patch); }, null);
+                await RefreshStatusAsync();
+                await LoadTasksAsync();
+            }
+        }
+
+        private void RenderTaskList()
+        {
+            _hTaskList.Children.Clear();
+            foreach (TaskWorkspace tw in _tasks)
+            {
+                TaskWorkspace localTw = tw;
+                bool active = localTw.Id == _activeTaskId;
+
+                Border card = new Border
+                {
+                    Background = active ? Freeze(22, 38, 60) : Brushes.Transparent,
+                    BorderBrush = active ? Cerulean : BorderSubtle,
+                    BorderThickness = new Thickness(active ? 1.5 : 1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 8, 8),
+                    Margin = new Thickness(0, 0, 0, 7),
+                    Cursor = Cursors.Hand
+                };
+                Grid g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                StackPanel info = new StackPanel();
+                StackPanel top = new StackPanel { Orientation = Orientation.Horizontal };
+                top.Children.Add(new TextBlock
+                {
+                    Text = localTw.Name,
+                    FontSize = 12.5,
+                    FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold,
+                    Foreground = active ? Brushes.White : InkPrimary,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxWidth = 132
+                });
+                Border pBadge = MakePill(
+                    localTw.AllowWrite ? "读写" : "只读",
+                    localTw.AllowWrite ? EmeraldBg : AmberCardBg,
+                    localTw.AllowWrite ? Emerald : Amber,
+                    localTw.AllowWrite ? Emerald : Amber,
+                    9.5);
+                pBadge.Margin = new Thickness(6, 0, 0, 0);
+                top.Children.Add(pBadge);
+                info.Children.Add(top);
+
+                info.Children.Add(new TextBlock
+                {
+                    Text = localTw.Folder,
+                    FontFamily = FontMono,
+                    FontSize = 10,
+                    Foreground = InkMuted,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(0, 3, 0, 0)
+                });
+                Grid.SetColumn(info, 0);
+                g.Children.Add(info);
+
+                Button delBtn = new Button
+                {
+                    Content = "×",
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Foreground = InkMuted,
+                    FontSize = 13,
+                    Cursor = Cursors.Hand,
+                    Padding = new Thickness(4, 0, 2, 0),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    ToolTip = "仅移除任务记录（不删除磁盘文件）"
+                };
+                delBtn.Click += async delegate(object s, RoutedEventArgs e)
+                {
+                    e.Handled = true;
+                    _tasks.Remove(localTw);
+                    if (_activeTaskId == localTw.Id) _activeTaskId = string.Empty;
+                    await PersistTasksAsync();
+                    RenderTaskList();
+                };
+                Grid.SetColumn(delBtn, 1);
+                g.Children.Add(delBtn);
+
+                card.Child = g;
+                card.MouseLeftButtonUp += async delegate { await SwitchToTaskAsync(localTw); };
+                _hTaskList.Children.Add(card);
+            }
+        }
+
+        private void RefreshHarnessHeader()
+        {
+            TaskWorkspace active = GetActiveTask();
+            _hTaskTitle.Text = active != null ? active.Name : "待机浏览（只读）";
+            _hTaskFolderText.Text = string.IsNullOrEmpty(_currentRoot) ? "未挂载目录" : _currentRoot;
+
+            if (_totalRequests > 0 || _oauthClientsCount > 0)
+            {
+                _hConnDot.Fill = Emerald;
+                _hConnText.Text = _lastTunnelStatus == "connected" ? "Gemini 就绪 · 实时在线" : "本地在线（隧道未开）";
+                _hConnText.Foreground = _lastTunnelStatus == "connected" ? Emerald : Amber;
+            }
+            else
+            {
+                _hConnDot.Fill = _lastTunnelStatus == "connected" ? Cerulean : Amber;
+                _hConnText.Text = _lastTunnelStatus == "connected" ? "隧道就绪 · 等待接入" : "正在连接隧道...";
+                _hConnText.Foreground = InkMuted;
+            }
+
+            // Permission segmented buttons
+            if (_currentAllowWrite)
+            {
+                _hModeWriteBtn.Background = EmeraldBg;
+                _hModeWriteBtn.BorderBrush = Emerald;
+                _hModeWriteBtn.Foreground = Emerald;
+                _hModeReadBtn.Background = Brushes.Transparent;
+                _hModeReadBtn.BorderBrush = Brushes.Transparent;
+                _hModeReadBtn.Foreground = InkMuted;
+                _hInspectorPermWrap.Background = EmeraldBg;
+                _hInspectorPermWrap.BorderBrush = Emerald;
+                _hInspectorPermBadge.Text = "读写";
+                _hInspectorPermBadge.Foreground = Emerald;
+            }
+            else
+            {
+                _hModeReadBtn.Background = AmberCardBg;
+                _hModeReadBtn.BorderBrush = Amber;
+                _hModeReadBtn.Foreground = Amber;
+                _hModeWriteBtn.Background = Brushes.Transparent;
+                _hModeWriteBtn.BorderBrush = Brushes.Transparent;
+                _hModeWriteBtn.Foreground = InkMuted;
+                _hInspectorPermWrap.Background = AmberCardBg;
+                _hInspectorPermWrap.BorderBrush = Amber;
+                _hInspectorPermBadge.Text = "只读";
+                _hInspectorPermBadge.Foreground = Amber;
+            }
+
+            _hStripTunnel.Text = _lastTunnelStatus == "connected"
+                ? ("● " + (_lastTunnelProvider == "localhost.run" ? "localhost.run" : "Cloudflare HTTPS") + " · 点击复制")
+                : "○ 隧道未连接（点击重启）";
+            _hStripTunnel.Foreground = _lastTunnelStatus == "connected" ? (_lastTunnelProvider == "localhost.run" ? Amber : Cerulean) : Coral;
+            _hStripTools.Text = string.Format("工具 {0}/9 ({1})", _enabledTools.Count, _currentAllowWrite ? "读写" : "只读");
+            _hStripTools.Foreground = _currentAllowWrite ? Emerald : Amber;
+            _hStripClients.Text = "授权 " + _oauthClientsCount;
+            _hStripCalls.Text = "调用 " + _toolCalls;
+
+            _hComposerHint.Text = active != null
+                ? string.Format("当前任务「{0}」· {1} · 点右侧复制指令可直接粘贴到 Gemini", active.Name, _currentAllowWrite ? "已自动开启文件读写权限" : "当前仅只读")
+                : "提示：在左侧点击任意任务，即可自动挂载对应目录并赋予读写权限。";
+        }
+
+        // ==================== ACTIVITY TIMELINE ====================
+
+        private async Task RefreshActivityAsync()
+        {
+            try
+            {
+                Dictionary<string, object> res = await _backend.GetActivityAsync(_lastActivityId, 100);
+                int latest = res.ContainsKey("latestId") ? Convert.ToInt32(res["latestId"]) : _lastActivityId;
+                bool added = false;
+                if (res.ContainsKey("entries") && res["entries"] is System.Collections.IEnumerable && !(res["entries"] is string))
+                {
+                    foreach (object obj in (System.Collections.IEnumerable)res["entries"])
+                    {
+                        ActivityItem it = ActivityItem.FromDict(obj as Dictionary<string, object>);
+                        if (it != null)
+                        {
+                            _activities.Add(it);
+                            added = true;
+                        }
+                    }
+                    while (_activities.Count > 200) _activities.RemoveAt(0);
+                }
+                _lastActivityId = Math.Max(_lastActivityId, latest);
+                if (added && _inHarnessMode) RenderTimeline();
+            }
+            catch { }
+        }
+
+        private void RenderTimeline()
+        {
+            _hTimelinePanel.Children.Clear();
+            int shown = 0;
+            for (int i = _activities.Count - 1; i >= 0; i--)
+            {
+                ActivityItem it = _activities[i];
+                if (_activeFilter == "write" && it.Kind != "write") continue;
+                if (_activeFilter == "read" && it.Kind != "read") continue;
+                if (_activeFilter == "system_auth" && it.Kind != "system" && it.Kind != "auth") continue;
+
+                Brush accent = Cerulean;
+                Brush badgeBg = Freeze(18, 38, 66);
+                string tag = "读取";
+                if (it.Kind == "write") { accent = Emerald; badgeBg = EmeraldBg; tag = "写入"; }
+                else if (it.Kind == "auth") { accent = Amber; badgeBg = AmberCardBg; tag = "授权"; }
+                else if (it.Kind == "system") { accent = Indigo; badgeBg = Freeze(28, 30, 58); tag = "任务"; }
+                if (it.IsError) { accent = Coral; badgeBg = CoralBg; tag = "错误"; }
+
+                Border card = new Border
+                {
+                    Background = BgCard,
+                    BorderBrush = BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9),
+                    Margin = new Thickness(0, 0, 0, 8),
+                    Padding = new Thickness(0)
+                };
+                Grid cg = new Grid();
+                cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+                cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                Border bar = new Border { Background = accent, CornerRadius = new CornerRadius(9, 0, 0, 9) };
+                Grid.SetColumn(bar, 0);
+                cg.Children.Add(bar);
+
+                StackPanel body = new StackPanel { Margin = new Thickness(12, 9, 12, 9) };
+                Grid row1 = new Grid();
+                row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                Border pill = MakePill(tag, badgeBg, accent, accent, 10);
+                pill.Margin = new Thickness(0, 0, 8, 0);
+                Grid.SetColumn(pill, 0);
+                row1.Children.Add(pill);
+
+                TextBlock title = new TextBlock { Text = it.Title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = InkPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                Grid.SetColumn(title, 1);
+                row1.Children.Add(title);
+
+                string timeMeta = FormatShortTime(it.Ts);
+                if (it.DurationMs > 0) timeMeta += " · " + it.DurationMs + "ms";
+                TextBlock meta = new TextBlock { Text = timeMeta, FontFamily = FontMono, FontSize = 10.5, Foreground = InkMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+                Grid.SetColumn(meta, 2);
+                row1.Children.Add(meta);
+                body.Children.Add(row1);
+
+                if (!string.IsNullOrEmpty(it.Detail))
+                {
+                    body.Children.Add(new TextBlock
+                    {
+                        Text = it.Detail,
+                        FontFamily = FontMono,
+                        FontSize = 11,
+                        Foreground = InkSecondary,
+                        Margin = new Thickness(0, 5, 0, 0),
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+                Grid.SetColumn(body, 1);
+                cg.Children.Add(body);
+                card.Child = cg;
+                _hTimelinePanel.Children.Add(card);
+                shown++;
+            }
+
+            if (shown == 0)
+            {
+                Border empty = new Border
+                {
+                    Background = BgCard,
+                    BorderBrush = BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(20, 26, 20, 26),
+                    Margin = new Thickness(0, 8, 0, 0)
+                };
+                StackPanel es = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                es.Children.Add(new TextBlock { Text = "任务工作区已就绪", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = InkPrimary, HorizontalAlignment = HorizontalAlignment.Center });
+                es.Children.Add(new TextBlock { Text = "Gemini 的每一次读取、写入、建目录与授权事件都会实时呈现在这里。", FontSize = 12, Foreground = InkMuted, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+                empty.Child = es;
+                _hTimelinePanel.Children.Add(empty);
+            }
+        }
+
+        private static string FormatShortTime(string iso)
+        {
+            DateTime dt;
+            if (DateTime.TryParse(iso, out dt)) return dt.ToLocalTime().ToString("HH:mm:ss");
+            return string.Empty;
+        }
+
+        // ==================== RIGHT FILE INSPECTOR & TOOL MATRIX ====================
+
+        private async Task RefreshInspectorFilesAsync()
+        {
+            if (!_backend.IsRunning) return;
+            try
+            {
+                Dictionary<string, object> res = await _backend.ListFilesAsync(_inspectorRelPath);
+                string cur = res.ContainsKey("path") ? Convert.ToString(res["path"]) : ".";
+                _inspectorParent = (res.ContainsKey("parent") && res["parent"] != null) ? Convert.ToString(res["parent"]) : null;
+                _hBreadcrumb.Text = cur == "." ? "/" : "/" + cur;
+
+                _hFileList.Children.Clear();
+                if (res.ContainsKey("entries") && res["entries"] is System.Collections.IEnumerable && !(res["entries"] is string))
+                {
+                    List<object> arr = new List<object>();
+                    foreach (object rawObj in (System.Collections.IEnumerable)res["entries"]) arr.Add(rawObj);
+                    if (arr.Count == 0)
+                    {
+                        _hFileList.Children.Add(new TextBlock { Text = "（此目录为空）", FontSize = 11.5, Foreground = InkMuted, Margin = new Thickness(4, 12, 0, 0) });
+                        return;
+                    }
+                    foreach (object item in arr)
+                    {
+                        Dictionary<string, object> e = item as Dictionary<string, object>;
+                        if (e == null) continue;
+                        string name = Convert.ToString(e["name"]);
+                        string rel = Convert.ToString(e["relPath"]);
+                        string type = Convert.ToString(e["type"]);
+                        long size = (e.ContainsKey("size") && e["size"] != null) ? Convert.ToInt64(e["size"]) : 0;
+
+                        Border row = new Border
+                        {
+                            Background = Brushes.Transparent,
+                            CornerRadius = new CornerRadius(6),
+                            Padding = new Thickness(7, 5, 7, 5),
+                            Margin = new Thickness(0, 0, 0, 2),
+                            Cursor = Cursors.Hand
+                        };
+                        Grid rg = new Grid();
+                        rg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        rg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                        TextBlock ico = new TextBlock { Text = type == "dir" ? "▸" : "·", FontSize = 12, FontWeight = FontWeights.Bold, Foreground = type == "dir" ? Cerulean : InkMuted, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+                        TextBlock nm = new TextBlock { Text = name, FontSize = 11.5, Foreground = type == "dir" ? Freeze(210, 232, 255) : InkSecondary, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                        TextBlock sz = new TextBlock { Text = type == "dir" ? string.Empty : FormatBytes(size), FontFamily = FontMono, FontSize = 10, Foreground = InkMuted, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                        Grid.SetColumn(ico, 0);
+                        Grid.SetColumn(nm, 1);
+                        Grid.SetColumn(sz, 2);
+                        rg.Children.Add(ico);
+                        rg.Children.Add(nm);
+                        rg.Children.Add(sz);
+                        row.Child = rg;
+                        row.MouseEnter += delegate { row.Background = BgCardHover; };
+                        row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+                        row.MouseLeftButtonUp += async delegate
+                        {
+                            if (type == "dir")
+                            {
+                                _inspectorRelPath = rel;
+                                await RefreshInspectorFilesAsync();
+                            }
+                            else
+                            {
+                                await PreviewFileAsync(rel, name);
+                            }
+                        };
+                        _hFileList.Children.Add(row);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private async Task PreviewFileAsync(string relPath, string name)
+        {
+            try
+            {
+                Dictionary<string, object> res = await _backend.ReadFilePreviewAsync(relPath);
+                _hPreviewTitle.Text = name;
+                bool bin = res.ContainsKey("isBinary") && Convert.ToBoolean(res["isBinary"]);
+                _hPreviewText.Text = bin ? "[二进制文件，暂不预览文本]" : Convert.ToString(res["content"]);
+                _hPreviewBox.Visibility = Visibility.Visible;
+            }
+            catch (Exception ex)
+            {
+                _hPreviewTitle.Text = name;
+                _hPreviewText.Text = "读取失败: " + ex.Message;
+                _hPreviewBox.Visibility = Visibility.Visible;
+            }
+        }
+
+        private void RenderToolMatrix()
+        {
+            _hToolMatrix.Children.Clear();
+            foreach (string name in _allToolNames)
+            {
+                bool on = _enabledTools.Contains(name);
+                bool isWrite = name == "write_text_file" || name == "make_directory" || name == "move_file" || name == "delete_file";
+                Brush col = on ? (isWrite ? Emerald : Cerulean) : InkMuted;
+                Brush bg = on ? (isWrite ? EmeraldBg : Freeze(18, 38, 66)) : BgCard;
+                Border chip = new Border
+                {
+                    Background = bg,
+                    BorderBrush = on ? col : BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(5, 2, 5, 2),
+                    Margin = new Thickness(0, 0, 4, 4),
+                    Opacity = on ? 1.0 : 0.45
+                };
+                chip.Child = new TextBlock { Text = name, FontFamily = FontMono, FontSize = 9.5, Foreground = col };
+                _hToolMatrix.Children.Add(chip);
+            }
+        }
+
+        private static string FormatBytes(long b)
+        {
+            if (b < 1024) return b + "B";
+            if (b < 1048576) return (b / 1024.0).ToString("F1") + "K";
+            return (b / 1048576.0).ToString("F1") + "M";
+        }
+
+        // ==================== ACTIONS & HELPERS ====================
 
         private void RenderTokenText()
         {
-            if (string.IsNullOrEmpty(_currentToken))
-            {
-                _tokenTextBox.Text = "未加载";
-                return;
-            }
-            if (_tokenVisible)
-            {
-                _tokenTextBox.Text = _currentToken;
-            }
-            else if (_currentToken.Length > 12)
-            {
-                _tokenTextBox.Text = _currentToken.Substring(0, 6) + "  ••••••••••  " + _currentToken.Substring(_currentToken.Length - 6);
-            }
-            else
-            {
-                _tokenTextBox.Text = "••••••••••••";
-            }
+            if (string.IsNullOrEmpty(_currentToken)) { _cTokenBox.Text = "未加载"; return; }
+            if (_tokenVisible) _cTokenBox.Text = _currentToken;
+            else if (_currentToken.Length > 12) _cTokenBox.Text = _currentToken.Substring(0, 6) + "  ••••••••••  " + _currentToken.Substring(_currentToken.Length - 6);
+            else _cTokenBox.Text = "••••••••••••";
         }
 
-        private void UpdateWriteToggleVisual()
-        {
-            if (_currentAllowWrite)
-            {
-                _writeSwitchTrack.Background = Emerald;
-                _writeSwitchThumb.HorizontalAlignment = HorizontalAlignment.Right;
-                _writeStateText.Text = "可读写";
-                _writeStateText.Foreground = Emerald;
-            }
-            else
-            {
-                _writeSwitchTrack.Background = Freeze(72, 84, 102);
-                _writeSwitchThumb.HorizontalAlignment = HorizontalAlignment.Left;
-                _writeStateText.Text = "只读";
-                _writeStateText.Foreground = Amber;
-            }
-        }
-
-        private void CopyUrlToClipboard()
+        private void CopyUrlWithFlash()
         {
             if (string.IsNullOrEmpty(_currentPublicUrl))
             {
-                MessageBox.Show(this, "公网地址尚未就绪，请稍等几秒或点击「重启隧道」。", "Local Share MCP", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowToast("公网地址尚未就绪，请稍等几秒", Amber);
                 return;
             }
             try
             {
                 System.Windows.Clipboard.SetText(_currentPublicUrl);
-                _copyUrlBtn.Content = "已复制 ✓";
-                _copyUrlBtn.Background = Emerald;
-                _copyResetTimerUrl.Stop();
-                _copyResetTimerUrl.Start();
+                _cCopyUrlBtn.Content = "已复制 ✓";
+                _cCopyUrlBtn.Background = Emerald;
+                ShowToast("✓ 已复制 Gemini 连接地址", Emerald);
+                DispatcherTimer t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                t.Tick += delegate { t.Stop(); _cCopyUrlBtn.Content = "复制地址"; _cCopyUrlBtn.Background = CeruleanBtn; };
+                t.Start();
             }
             catch { }
         }
 
-        private void CopyTokenToClipboard()
+        private void CopyTokenWithFlash()
         {
             if (string.IsNullOrEmpty(_currentToken)) return;
             try
             {
                 System.Windows.Clipboard.SetText(_currentToken);
-                _copyTokenBtn.Content = "已复制 ✓";
-                _copyTokenBtn.Background = Emerald;
-                _copyResetTimerToken.Stop();
-                _copyResetTimerToken.Start();
+                _cCopyTokenBtn.Content = "已复制 ✓";
+                _cCopyTokenBtn.Background = Emerald;
+                ShowToast("✓ 已复制授权口令", Emerald);
+                DispatcherTimer t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                t.Tick += delegate { t.Stop(); _cCopyTokenBtn.Content = "复制口令"; _cCopyTokenBtn.Background = AmberBtn; };
+                t.Start();
             }
             catch { }
         }
 
-        private async Task PickSharedFolderAsync()
+        private void CopyTaskPrompt()
         {
-            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            TaskWorkspace active = GetActiveTask();
+            string name = active != null ? active.Name : "当前共享目录";
+            string perm = _currentAllowWrite ? "已开启读写权限（可创建/编辑/移动/删除文件）" : "当前为只读模式";
+            string prompt = string.Format("我已通过本地 MCP 挂载任务「{0}」（{1}）。请先调用 shared_info 和 list_files 查看目录内容，再开始处理我的任务。", name, perm);
+            try
             {
-                dlg.Description = "选择要共享给 Gemini 的本地文件夹";
-                if (!string.IsNullOrEmpty(_currentRoot) && Directory.Exists(_currentRoot))
-                {
-                    dlg.SelectedPath = _currentRoot;
-                }
-                if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
-                {
-                    Dictionary<string, object> patch = new Dictionary<string, object>();
-                    patch["root"] = dlg.SelectedPath;
-                    await SafeActionAsync(delegate { return _backend.UpdateConfigAsync(patch); }, null);
-                    await RefreshStatusAndLogsAsync();
-                }
+                System.Windows.Clipboard.SetText(prompt);
+                ShowToast("✓ 已复制任务指令，直接粘贴发给 Gemini 即可", Emerald);
             }
+            catch { }
         }
 
-        private async Task ToggleAllowWriteAsync()
+        private async Task RestartTunnelAsync(bool forceRedownload)
         {
-            bool next = !_currentAllowWrite;
-            Dictionary<string, object> patch = new Dictionary<string, object>();
-            patch["allowWrite"] = next;
-            await SafeActionAsync(delegate { return _backend.UpdateConfigAsync(patch); }, null);
-            await RefreshStatusAndLogsAsync();
+            if (forceRedownload || string.IsNullOrEmpty(CfInstaller.LocateExisting(_dataDir)))
+            {
+                await InitializeAndAutoStartAsync(forceRedownload);
+                return;
+            }
+            _cRestartBtn.IsEnabled = false;
+            try
+            {
+                SetConnectBanner(Cerulean, "正在重启公网隧道...", "请稍候...");
+                await _backend.StartTunnelAsync(_currentProvider);
+                await RefreshStatusAsync();
+                await RefreshActivityAsync();
+            }
+            catch (Exception ex) { ShowToast("隧道启动失败: " + ex.Message, Coral); }
+            finally { _cRestartBtn.IsEnabled = true; }
         }
 
-        private async Task RegenerateTokenWithConfirmAsync()
+        private async Task ToggleTunnelRunningAsync()
         {
-            MessageBoxResult r = MessageBox.Show(
-                this,
-                "确定要重新生成访问口令吗？\n\n选择「是」会同时吊销已有的 Gemini OAuth 授权（更安全）；\n选择「否」取消操作。",
-                "重新生成访问口令",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (r != MessageBoxResult.Yes) return;
+            if (_lastTunnelStatus == "connected" || _lastTunnelStatus == "starting")
+                await SafeCallAsync(delegate { return _backend.StopTunnelAsync(); }, null);
+            else
+                await RestartTunnelAsync(false);
+            await RefreshStatusAsync();
+        }
 
+        private async Task RegenerateTokenAsync()
+        {
+            if (MessageBox.Show(this, "确定要重新生成访问口令吗？这会同时吊销旧的 Gemini OAuth 授权。", "重新生成口令", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             try
             {
                 Dictionary<string, object> res = await _backend.RegenerateTokenAsync(true);
                 _currentToken = Convert.ToString(res["token"]);
                 RenderTokenText();
-                MessageBox.Show(this, "已生成新口令并吊销旧授权。\n请复制新口令在 Gemini 中重新授权。", "Local Share MCP", MessageBoxButton.OK, MessageBoxImage.Information);
-                await RefreshStatusAndLogsAsync();
+                ShowToast("✓ 已生成新口令并吊销旧授权", Amber);
+                await RefreshStatusAsync();
             }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "操作失败", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
 
-        private async Task RevokeAllWithConfirmAsync()
+        private async Task RevokeAllAsync()
         {
-            MessageBoxResult r = MessageBox.Show(
-                this,
-                "确定要吊销全部已授权的 Gemini 客户端和令牌吗？\n下次连接需要重新输入访问口令。",
-                "吊销全部授权",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (r != MessageBoxResult.Yes) return;
-            await SafeActionAsync(delegate { return _backend.RevokeAllOAuthAsync(); }, "已吊销全部授权");
-            await RefreshStatusAndLogsAsync();
+            if (MessageBox.Show(this, "确定吊销全部已授权客户端与令牌？", "吊销全部授权", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            await SafeCallAsync(delegate { return _backend.RevokeAllOAuthAsync(); }, "已吊销全部授权");
+            await RefreshStatusAsync();
         }
 
-        private async Task SafeActionAsync(Func<Task<Dictionary<string, object>>> action, string successMsg)
+        private async Task RefreshLogsAsync()
         {
             try
             {
-                await action();
-                if (!string.IsNullOrEmpty(successMsg))
-                {
-                    MessageBox.Show(this, successMsg, "Local Share MCP", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
+                List<string> tl = await _backend.GetLogsAsync("tunnel", 60);
+                List<string> sl = await _backend.GetLogsAsync("server", 60);
+                StringBuilder sb = new StringBuilder();
+                foreach (string s in tl) sb.AppendLine(s);
+                foreach (string s in sl) sb.AppendLine(s);
+                string txt = sb.ToString();
+                if (_sLogBox.Text != txt) { _sLogBox.Text = txt; _sLogBox.ScrollToEnd(); }
             }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "操作失败", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            catch { }
         }
 
-        private void OnBackendLog(string line)
+        private async Task SafeCallAsync(Func<Task<Dictionary<string, object>>> fn, string okToast)
         {
-            AppendLocalLog(line);
-        }
-
-        private void AppendLocalLog(string line)
-        {
-            Dispatcher.BeginInvoke(new Action(delegate
+            try
             {
-                if (_logBox == null) return;
-                if (_logBox.Text.Length > 20000)
-                {
-                    _logBox.Text = _logBox.Text.Substring(_logBox.Text.Length - 12000);
-                }
-                _logBox.AppendText(line + Environment.NewLine);
-                if (_drawerOpen) _logBox.ScrollToEnd();
-            }));
+                await fn();
+                if (!string.IsNullOrEmpty(okToast)) ShowToast(okToast, Emerald);
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
     }
 }

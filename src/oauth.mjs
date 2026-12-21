@@ -31,7 +31,10 @@ export function publicBase(req) {
   return `${proto}://${host}`;
 }
 
-export function createOAuthManager({ config, log }) {
+export function createOAuthManager({ config, log, onEvent }) {
+  const emit = (kind, title, detail) => {
+    if (typeof onEvent === 'function') onEvent({ kind, title, detail });
+  };
   const authCodes = new Map(); // in-memory, short lived (5 min)
   let oauth = { clients: {}, access: {}, refresh: {} };
   let saveTimer = null;
@@ -395,6 +398,7 @@ export function createOAuthManager({ config, log }) {
       oauth.clients[client_id] = rec;
       saveNow();
       log(`oauth register ${client_id} ${rec.client_name || '(unnamed)'} ${redirectUris.join(',')}`);
+      emit('auth', `新客户端注册：${rec.client_name || '未命名客户端'}`, client_id);
       const out = {
         client_id,
         client_id_issued_at: Math.floor(Date.now() / 1000),
@@ -493,6 +497,7 @@ export function createOAuthManager({ config, log }) {
         authCodes.delete(b.code);
         const { access, refresh } = issueTokens(client.client_id, rec);
         log(`oauth token issued for ${client.client_id}`);
+        emit('auth', `Gemini 授权成功（${client.client_name || 'OAuth 客户端'}）`, '已签发访问令牌与刷新令牌');
         return res.json({
           access_token: access,
           token_type: 'Bearer',
@@ -509,6 +514,7 @@ export function createOAuthManager({ config, log }) {
         delete oauth.refresh[b.refresh_token];
         const { access, refresh } = issueTokens(client.client_id, rec);
         log(`oauth refresh for ${client.client_id}`);
+        emit('auth', `令牌自动续期（${client.client_name || 'OAuth 客户端'}）`, '会话保持在线');
         return res.json({
           access_token: access,
           token_type: 'Bearer',

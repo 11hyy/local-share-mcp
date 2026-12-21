@@ -12,8 +12,8 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078d4?style=flat-square" />
-  <img alt="Version" src="https://img.shields.io/badge/version-3.0.0-22c58b?style=flat-square" />
-  <img alt="GUI" src="https://img.shields.io/badge/UI-Native%20WPF-7c3aed?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-3.1.0-22c58b?style=flat-square" />
+  <img alt="GUI" src="https://img.shields.io/badge/UI-Native%20WPF%20Harness-7c3aed?style=flat-square" />
   <img alt="Auth" src="https://img.shields.io/badge/OAuth%202.1-PKCE%20S256-f0a429?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-8b97a8?style=flat-square" />
 </p>
@@ -24,18 +24,19 @@
 
 ## 这是什么？
 
-**Local Share MCP v3.0.0** 是一个**专门面向 Google Gemini 桌面版自定义 MCP 连接器**打造的**原生 Windows 桌面应用程序**（单一 `LocalShareMCP.exe`，不使用网页端）。
+**Local Share MCP v3.1.0** 是一个**专门面向 Google Gemini 桌面版自定义 MCP 连接器**打造的**原生 Windows 类 Harness 桌面应用程序**（单一 `LocalShareMCP.exe`，不使用网页端）。
 
-双击启动后，程序会自动完成所有配置：
+双击启动后，程序采用 **双阶段 Harness 体验**：
 
-1. **自动配置 Cloudflare 环境**：若本机未安装 `cloudflared.exe`，自动从官方 GitHub Releases 下载并缓存到 `%APPDATA%\local-share-mcp\bin\cloudflared.exe`（显示实时进度与网速，自动兼容系统代理；下载失败时自动回退 OpenSSH `localhost.run`）。
-2. **自动启动本地 MCP + OAuth 2.1 服务**（完全隐藏在后台，不弹黑框、不弹浏览器）。
-3. **自动建立公网 HTTPS 隧道**（默认 `--protocol http2`，兼容本地代理环境）。
-4. **直白亮眼的两步卡片**：主界面只突出 Gemini 必需的 **2 个输入**：
-   - **第 1 步 · 连接地址（URL）** — 亮蓝大卡片 + 一键 **`复制地址`**
-   - **第 2 步 · 授权口令（Passcode）** — 亮琥珀大卡片 + 显示/隐藏 + 一键 **`复制口令`**
-   - 底部仅保留 **共享文件夹选择** 与 **允许写入文件开关**；其余高级设置（重新下载 CF、固定域名、重置口令、吊销授权、写入 Antigravity 配置、运行日志）收在默认折叠的「更多设置 / 日志」中。
-5. **系统托盘常驻**：点关闭按钮自动最小化到右下角托盘继续服务；右键托盘可快速复制地址/口令、重启隧道或彻底退出（退出时通过 Windows Job Object 自动清理全部子进程）。
+1. **连接入口页（直白亮眼）**：
+   - 自动检测并下载官方 `cloudflared.exe`（缓存至 `%APPDATA%\local-share-mcp\bin\cloudflared.exe`，显示实时进度与网速，自动兼容系统代理；失败时自动回退 OpenSSH `localhost.run`）。
+   - 自动启动隐藏的本地 MCP + OAuth 2.1 核心并建立公网 HTTPS 隧道（默认 `--protocol http2`）。
+   - 突出展示 Gemini 必需的 2 个大卡片：**第 1 步 · 连接地址（`复制地址`）**、**第 2 步 · 授权口令（`复制口令`）**。
+2. **类 Harness / Codex 三栏任务工作台（连入 Gemini 后自动进入，也可手动点击进入）**：
+   - **左栏（任务工作区）**：`+ 新建任务（选文件夹）`，任务持久化在 `tasks.json`；**切换到任意任务时，自动挂载对应文件夹并自动赋予文件读写权限（9/9 工具）**，切回「待机只读浏览模式」自动收紧为只读（5/9 工具）。
+   - **中栏（实时活动时间线）**：按写入 / 读取 / 授权 / 任务筛选 Gemini 的每次工具调用、OAuth 授权与权限切换，底部一键「复制任务指令给 Gemini」。
+   - **右栏（任务文件与工具快照）**：实时浏览与内联预览当前任务目录文件，底部直观展示 9 个 MCP 工具的启用状态。
+3. **系统托盘常驻**：点关闭按钮自动最小化到右下角托盘继续服务；右键托盘可快速复制地址/口令、重启隧道或彻底退出（退出时通过 Windows Job Object 自动清理全部子进程）。
 
 ---
 
@@ -99,18 +100,16 @@ npm run build
 
 ## English
 
-**Local Share MCP v3.0.0** is a **native Windows desktop app** (`LocalShareMCP.exe`, no browser UI required) **dedicated to connecting Google Gemini Desktop custom MCP connectors** to a sandboxed folder on your PC.
+**Local Share MCP v3.1.0** is a **native Windows Harness-style desktop app** (`LocalShareMCP.exe`, no browser UI required) **dedicated to connecting Google Gemini Desktop custom MCP connectors** to sandboxed folders on your PC.
 
-Just double-click and go:
+It features a **2-stage desktop workflow**:
 
-1. **Auto-configures Cloudflare** — if `cloudflared.exe` is missing, automatically downloads the official binary from Cloudflare GitHub Releases to `%APPDATA%\local-share-mcp\bin\cloudflared.exe` with live progress & speed (respects Windows system proxy; falls back to OpenSSH `localhost.run` if unavailable).
-2. **Starts hidden local MCP + OAuth 2.1 backend** (no console window, no browser tab).
-3. **Opens a public HTTPS tunnel automatically** using `--protocol http2` for reliable connectivity behind HTTP proxies.
-4. **Simple, bright, Gemini-first UI** — puts only the **2 required Gemini inputs** front and center:
-   - **Step 1 · MCP URL** — bright cerulean card + one-click **Copy URL**
-   - **Step 2 · Passcode** — bright amber card + show/hide + one-click **Copy Passcode**
-   - One compact bottom strip for the shared folder picker and live read/write toggle. Everything else (CF status/redownload, fixed domain, regenerate token, revoke OAuth, Antigravity config helper, logs) lives neatly inside the collapsed **More Settings / Logs** drawer.
-5. **System tray & clean shutdown** — closing hides to tray; exiting terminates all child processes via a Win32 Job Object.
+1. **Bright Connect Entry** — auto-downloads official `cloudflared.exe` when missing (with live progress & proxy support; falls back to OpenSSH `localhost.run`), starts the hidden MCP + OAuth 2.1 backend and HTTP/2 tunnel, and highlights only the **2 required Gemini inputs** (**Step 1 · Copy URL** and **Step 2 · Copy Passcode**).
+2. **3-Pane Harness / Codex-style Task Workspace** — automatically opens once Gemini connects (or click to enter anytime):
+   - **Left rail (Tasks)** — create folder-scoped tasks persisted in `tasks.json`. **Switching to a task automatically mounts its directory and grants file read/write permissions (9/9 tools)**; switching to **Standby Read-Only** tightens back to 5 read-only tools.
+   - **Center (Live Activity Timeline)** — filterable cards for every read, write, OAuth, and task-switch event, plus a one-click **Copy Task Prompt for Gemini** dock.
+   - **Right (Task Files & Tool Matrix)** — live folder browser with inline text preview and a 9-tool permission snapshot.
+3. **System tray & clean shutdown** — closing hides to tray; exiting terminates all child processes via a Win32 Job Object.
 
 ### Requirements
 

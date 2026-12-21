@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import express from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { createActivityLog } from './src/activity.mjs';
 import { createAdminServer } from './src/admin.mjs';
 import { APP_VERSION, SERVICE_NAME, initConfig } from './src/config.mjs';
 import { createMcpServerInstance } from './src/mcp-handler.mjs';
@@ -58,17 +59,35 @@ const stats = {
   lastTool: null,
 };
 
+const activityLog = createActivityLog(200);
+activityLog.push({
+  kind: 'system',
+  title: '本地服务已启动',
+  detail: `MCP 端口 ${config.port} · 目录 ${config.root}`,
+});
+
 const sandbox = createSandbox(
   () => config.root,
   () => config.maxReadBytes
 );
-const oauthManager = createOAuthManager({ config, log });
+const oauthManager = createOAuthManager({
+  config,
+  log,
+  onEvent: (ev) => activityLog.push(ev),
+});
 
 let adminStatusGetter = () => ({});
 const tunnelManager = createTunnelManager({
   config,
   log,
   onUpdate: (tunnel) => {
+    if (tunnel?.status === 'connected' && tunnel?.mcpUrl) {
+      activityLog.push({
+        kind: 'system',
+        title: `公网隧道已就绪（${tunnel.provider || 'tunnel'}）`,
+        detail: tunnel.mcpUrl,
+      });
+    }
     broadcast('tunnel', tunnel);
     broadcast('status', adminStatusGetter());
   },
@@ -158,6 +177,16 @@ mcpApp.post('/mcp', async (req, res) => {
     await transport.handleRequest(req, res, req.body);
     const durationMs = Date.now() - t0;
     log('200', method, toolName || '', rpcId ?? '', `${durationMs}ms`);
+    const summary = toolName ? activityLog.summarizeArgs(toolName, rpc?.params?.arguments) : '';
+    activityLog.push({
+      kind: activityLog.classifyTool(toolName, method),
+      title: toolName ? `调用工具 ${toolName}` : `MCP ${method}`,
+      detail: summary || (toolName ? '根目录' : ''),
+      tool: toolName,
+      method,
+      status: 200,
+      durationMs,
+    });
     broadcast('mcp', {
       method,
       tool: toolName,
@@ -251,6 +280,7 @@ const { app: adminApp, getStatusPayload, adminToken } = createAdminServer({
   sandbox,
   oauthManager,
   tunnelManager,
+  activityLog,
   stats,
   startedAt,
   sseClients,
