@@ -328,7 +328,7 @@ export function createAdminServer({
     next();
   });
 
-  // Serve static frontend assets (embedded in SEA or read from public/)
+  // Serve static frontend assets (React v4 dist-web embedded in SEA, with legacy fallback)
   app.get('/', (_req, res) => {
     res.set(
       'Set-Cookie',
@@ -337,6 +337,16 @@ export function createAdminServer({
     res.set('Cache-Control', 'no-store');
     const html = loadWebAsset('index.html').replace(/__ADMIN_TOKEN__/g, adminToken);
     res.type('html').send(html);
+  });
+
+  app.get('/assets/app.js', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.type('application/javascript').send(loadWebAsset('assets/app.js'));
+  });
+
+  app.get('/assets/index.css', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.type('text/css').send(loadWebAsset('assets/index.css'));
   });
 
   app.get('/styles.css', (_req, res) => {

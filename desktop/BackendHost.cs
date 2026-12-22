@@ -15,7 +15,7 @@ namespace LocalShareMCP
 {
     internal sealed class BackendHost : IDisposable
     {
-        public const string CoreVersion = "3.2.0";
+        public const string CoreVersion = "4.0.0";
         private const string EmbeddedResourceName = "LocalShareMCP.core.exe";
 
         private readonly JobObject _job;

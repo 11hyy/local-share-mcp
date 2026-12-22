@@ -12,8 +12,8 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078d4?style=flat-square" />
-  <img alt="Version" src="https://img.shields.io/badge/version-3.2.0-22c58b?style=flat-square" />
-  <img alt="GUI" src="https://img.shields.io/badge/UI-Native%20WPF%20Harness-7c3aed?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-4.0.0-22c58b?style=flat-square" />
+  <img alt="GUI" src="https://img.shields.io/badge/UI-React%20%2B%20Motion%20%2B%20WebView2-7c3aed?style=flat-square" />
   <img alt="Auth" src="https://img.shields.io/badge/OAuth%202.1-PKCE%20S256-f0a429?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-8b97a8?style=flat-square" />
 </p>
@@ -24,19 +24,27 @@
 
 ## 这是什么？
 
-**Local Share MCP v3.1.0** 是一个**专门面向 Google Gemini 桌面版自定义 MCP 连接器**打造的**原生 Windows 类 Harness 桌面应用程序**（单一 `LocalShareMCP.exe`，不使用网页端）。
+**Local Share MCP v4.0.0** 是一个**专门面向 Google Gemini 桌面版自定义 MCP 连接器**打造的**独立 Windows 桌面应用**（单一 `LocalShareMCP.exe`：内嵌 **React 19 + Tailwind CSS v4 + Motion + Libraries.dev + Motion Primitives** 全量离线动效前端，通过 **WebView2** 原生桌面窗口承载，缺失 WebView2 时自动回退内置 WPF 界面，零浏览器标签、零 CDN）。
+
+### 视觉与动效来源（全部 MIT 开源 / 本地打包）
+- **[Libraries.dev](https://github.com/Jakubantalik/Libraries.dev)**：`border-beam`（流光边框卡片）、`thinking-orbs`（AI 状态点阵呼吸球）
+- **[Motion Primitives](https://github.com/ibelick/motion-primitives)**：`TextScramble`、`Magnetic`、`AnimatedBackground`、`GlowEffect` 等微交互原语
+- **`motion`**（弹性 `layoutId` 滑块、页面过渡与卡片入场）+ **`React Bits`** 风格极光网格与光标聚光卡片
+- **`web-ui/components.json`** 已预配置 `@react-bits` / `@cult-ui` / `@animate-ui` shadcn registries，方便二次开发扩展
 
 双击启动后，程序采用 **双阶段 Harness 体验**：
 
 1. **连接入口页（直白亮眼）**：
    - 自动检测并下载官方 `cloudflared.exe`（缓存至 `%APPDATA%\local-share-mcp\bin\cloudflared.exe`，显示实时进度与网速，自动兼容系统代理；失败时自动回退 OpenSSH `localhost.run`）。
    - 自动启动隐藏的本地 MCP + OAuth 2.1 核心并建立公网 HTTPS 隧道（默认 `--protocol http2`）。
-   - 突出展示 Gemini 必需的 2 个大卡片：**第 1 步 · 连接地址（`复制地址`）**、**第 2 步 · 授权口令（`复制口令`）**。
-2. **类 Harness / Codex 三栏任务工作台（连入 Gemini 后自动进入，也可手动点击进入）**：
-   - **左栏（任务工作区）**：`+ 新建任务（选文件夹）`，任务持久化在 `tasks.json`；**切换到任意任务时，自动挂载对应文件夹并自动赋予文件读写权限（9/9 工具）**，切回「待机只读浏览模式」自动收紧为只读（5/9 工具）。
-   - **中栏（实时活动时间线）**：按写入 / 读取 / 授权 / 任务筛选 Gemini 的每次工具调用、OAuth 授权与权限切换，底部一键「复制任务指令给 Gemini」。
-   - **右栏（任务文件与工具快照）**：实时浏览与内联预览当前任务目录文件，底部直观展示 9 个 MCP 工具的启用状态。
-3. **系统托盘常驻**：点关闭按钮自动最小化到右下角托盘继续服务；右键托盘可快速复制地址/口令、重启隧道或彻底退出（退出时通过 Windows Job Object 自动清理全部子进程）。
+   - 突出展示 Gemini 必需的 2 个流光大卡片：**第 1 步 · 连接地址（`复制地址`）**、**第 2 步 · 授权口令（`复制口令`）**。
+2. **类 Harness / Codex 完整 6 视图工作台（连入 Gemini 后自动进入，也可手动点击进入）**：
+   - **工作台**：左栏任务切换自动挂载目录并自动赋予读写权限；中栏实时活动流、防呆锁与悬浮指令框；右栏实时文件预览与 9 工具权限矩阵。
+   - **共享文件**：完整沙箱文件浏览器、搜索、新建/重命名/删除与等宽在线编辑器（CRLF 归一化防误报）。
+   - **OAuth 授权**：已注册客户端列表、脱敏 Access/Refresh 令牌与 TTL 倒计时、单条或全部吊销。
+   - **工具调试**：9 个 MCP 工具交互式 JSON-RPC 测试台。
+   - **接入与自检**：每任务 `/t/<taskId>/mcp` 硬隔离链接表、Antigravity 一键写入、`.bat/.ps1` 脚本生成、一键连接自检（`/api/diagnostics`）。
+   - **日志与设置**：双源实时日志、Cloudflare 环境更新/重新下载、固定域名、口令重置与安全关闭。
 
 ---
 
@@ -104,7 +112,10 @@ npm run build
 
 ## English
 
-**Local Share MCP v3.2.0** is a **native Windows Harness-style desktop app** (`LocalShareMCP.exe`, no browser UI required) **dedicated to connecting Google Gemini Desktop (and compatible `claude.ai` custom MCP connectors)** to sandboxed folders on your PC.
+**Local Share MCP v4.0.0** is a **standalone Windows Harness-style desktop app** (`LocalShareMCP.exe`) powered by an offline **React 19 + Tailwind CSS v4 + Motion + Libraries.dev (`border-beam`, `thinking-orbs`) + Motion Primitives** UI hosted inside **WebView2** (with automatic fallback to pure WPF if WebView2 Runtime is missing).
+
+- **All 6 complete Harness views**: Connect Launchpad (auto Cloudflare setup + glowing BorderBeam URL/Passcode cards + auto-transition on Gemini connect), Workspace (task auto-mount & auto-permissions, live timeline, right file tree & tool matrix), Files (full CRUD editor), OAuth 2.1 Management, Tool Playground, Connect & Diagnostics (`/api/diagnostics` + per-task `/t/<taskId>/mcp` URLs), and Logs & Settings.
+- **No browser tabs, no external CDNs**: everything is bundled into one portable Windows executable.
 
 Key additions in **v3.2.0** (aligned with the `modelcontextprotocol` Streamable HTTP spec, `anthropics/claude-ai-mcp`, and `cloudflare/workers-oauth-provider`):
 

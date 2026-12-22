@@ -16,3 +16,6 @@ tests/
 _tmp/
 gdiag/
 HANDOFF.md
+.ui-refs/
+dist-web/
+web-ui/node_modules/

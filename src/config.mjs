@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const APP_VERSION = '3.2.0';
+export const APP_VERSION = '4.0.0';
 export const SERVICE_NAME = 'local-share-mcp';
 
 function argValue(name) {

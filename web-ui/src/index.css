@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #07090e;
+  --bg-surface: #0d121a;
+  --bg-elevated: #121925;
+  --bg-inset: #080b11;
+  --border-subtle: rgba(148, 175, 214, 0.12);
+  --border-strong: rgba(148, 175, 214, 0.24);
+  --ink-primary: #f4f7fb;
+  --ink-secondary: #bcc9dc;
+  --ink-muted: #7f91aa;
+  --accent-blue: #3b9eff;
+  --accent-emerald: #22c58b;
+  --accent-amber: #f5a623;
+  --accent-coral: #f0565c;
+  --accent-indigo: #818cf8;
+  --font-ui: "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+  --font-display: "Bahnschrift", "Segoe UI Variable Display", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  overflow: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision architectural grid + aurora ambient */
+.bg-aurora-grid {
+  background-color: #07090e;
+  background-image:
+    radial-gradient(ellipse 70% 45% at 22% -5%, rgba(59, 158, 255, 0.16), transparent 65%),
+    radial-gradient(ellipse 60% 42% at 85% 0%, rgba(34, 197, 139, 0.11), transparent 60%),
+    radial-gradient(ellipse 55% 38% at 55% 108%, rgba(245, 166, 35, 0.08), transparent 65%),
+    radial-gradient(rgba(148, 175, 214, 0.12) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 26px 26px;
+}
+
+@keyframes auroraDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(24px, -16px, 0) scale(1.06);
+    opacity: 0.85;
+  }
+}
+
+.aurora-blob {
+  animation: auroraDrift 14s ease-in-out infinite;
+}
+
+.aurora-blob-delayed {
+  animation: auroraDrift 18s ease-in-out infinite reverse;
+}
+
+/* Liquid shimmer progress bar */
+@keyframes shimmerSlide {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.shimmer-bar {
+  background-image: linear-gradient(90deg, #2563eb 0%, #38bdf8 30%, #22c58b 55%, #2563eb 100%);
+  background-size: 200% 100%;
+  animation: shimmerSlide 2.2s linear infinite;
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 175, 214, 0.2);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 175, 214, 0.36);
+}

@@ -1,17 +1,21 @@
-// Build Local Share MCP v3.0.0:
+// Build Local Share MCP v4.0.0:
 //   1) Generate multi-size app icon (dist/app.ico)
-//   2) Bundle backend (server.mjs + embedded public/* for optional CLI/web mode) -> dist/local-share-mcp-core.exe (Node SEA)
-//   3) Compile native Windows WPF desktop GUI (desktop/*.cs) with embedded core exe -> dist/LocalShareMCP.exe
+//   2) Build React + Vite + Tailwind v4 + Motion + Libraries.dev UI (web-ui -> dist-web)
+//   3) Bundle backend + embedded dist-web/* -> dist/local-share-mcp-core.exe (Node SEA)
+//   4) Ensure Microsoft.Web.WebView2 SDK DLLs exist in dist/webview2/pkg
+//   5) Compile native Windows Desktop Shell (WebView2 + WPF fallback) -> dist/LocalShareMCP.exe
 import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { generateAppIcon } from './scripts/gen-icon.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(__dirname, 'dist');
+const webUiDir = path.join(__dirname, 'web-ui');
+const distWeb = path.join(__dirname, 'dist-web');
 const publicDir = path.join(__dirname, 'public');
 const desktopDir = path.join(__dirname, 'desktop');
 fs.mkdirSync(dist, { recursive: true });
@@ -21,15 +25,28 @@ const iconPath = path.join(dist, 'app.ico');
 generateAppIcon(iconPath);
 console.log(`Generated: ${iconPath}`);
 
-// 2) Embed public/* assets (still kept for optional --web / CLI mode)
-const assetFiles = ['index.html', 'styles.css', 'app.js'];
+// 2) Build modern React web-ui -> dist-web
+if (!fs.existsSync(path.join(webUiDir, 'node_modules'))) {
+  console.log('Installing web-ui dependencies...');
+  execSync('npm ci --no-audit --no-fund --legacy-peer-deps', { cwd: webUiDir, stdio: 'inherit' });
+}
+console.log('Building React + Motion + Libraries.dev web-ui...');
+execSync('npm run build', { cwd: webUiDir, stdio: 'inherit' });
+
+// 3) Embed dist-web/* (plus legacy public/ fallback keys) into SEA bundle
 const embedded = {};
-for (const name of assetFiles) {
-  const full = path.join(publicDir, name);
+for (const key of ['index.html', 'assets/app.js', 'assets/index.css']) {
+  const full = path.join(distWeb, key);
   if (!fs.existsSync(full)) {
-    throw new Error(`Missing frontend asset: ${full}`);
+    throw new Error(`Missing built web-ui asset: ${full}`);
   }
-  embedded[name] = fs.readFileSync(full, 'utf8');
+  embedded[key] = fs.readFileSync(full, 'utf8');
+}
+for (const legacyKey of ['styles.css', 'app.js']) {
+  const full = path.join(publicDir, legacyKey);
+  if (fs.existsSync(full)) {
+    embedded[legacyKey] = fs.readFileSync(full, 'utf8');
+  }
 }
 
 const entryWrapper = path.join(dist, 'sea-entry.mjs');
@@ -40,7 +57,7 @@ fs.writeFileSync(
   'utf8'
 );
 
-// 3) Single-file CommonJS bundle (SEA entry must be CJS)
+// 4) Single-file CommonJS bundle (SEA entry must be CJS)
 await build({
   entryPoints: [entryWrapper],
   bundle: true,
@@ -51,7 +68,7 @@ await build({
   logLevel: 'info',
 });
 
-// 4) SEA configuration + blob
+// 5) SEA configuration + blob
 const seaConfig = {
   main: 'dist/server.cjs',
   output: 'dist/sea-prep.blob',
@@ -65,7 +82,7 @@ execFileSync(process.execPath, ['--experimental-sea-config', 'sea-config.json'],
   stdio: 'inherit',
 });
 
-// 5) Inject SEA blob into copy of node.exe -> core binary
+// 6) Inject SEA blob into copy of node.exe -> core binary
 const coreName = process.platform === 'win32' ? 'local-share-mcp-core.exe' : 'local-share-mcp-core';
 const coreExe = path.join(dist, coreName);
 fs.copyFileSync(process.execPath, coreExe);
@@ -78,8 +95,33 @@ await inject(coreExe, 'NODE_SEA_BLOB', fs.readFileSync(path.join(dist, 'sea-prep
 });
 console.log(`Built core: ${coreExe}`);
 
-// 6) Compile native Windows WPF desktop app wrapping core exe into ONE single LocalShareMCP.exe
+// 7) Ensure WebView2 SDK DLLs & compile single portable LocalShareMCP.exe
 if (process.platform === 'win32') {
+  const wvPkg = path.join(dist, 'webview2', 'pkg');
+  const wvCoreDll = path.join(wvPkg, 'lib', 'net462', 'Microsoft.Web.WebView2.Core.dll');
+  const wvWpfDll = path.join(wvPkg, 'lib', 'net462', 'Microsoft.Web.WebView2.Wpf.dll');
+  const wvLoaderDll = path.join(wvPkg, 'runtimes', 'win-x64', 'native', 'WebView2Loader.dll');
+
+  if (!fs.existsSync(wvCoreDll) || !fs.existsSync(wvWpfDll) || !fs.existsSync(wvLoaderDll)) {
+    console.log('Downloading Microsoft.Web.WebView2 NuGet SDK...');
+    fs.mkdirSync(path.join(dist, 'webview2'), { recursive: true });
+    const indexRaw = execSync(
+      'curl.exe -sS --max-time 20 "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json"',
+      { encoding: 'utf8' }
+    ).replace(/^\uFEFF/, '');
+    const versions = JSON.parse(indexRaw).versions.filter((v) => !v.includes('-'));
+    const latest = versions[versions.length - 1];
+    const nupkg = path.join(dist, 'webview2', 'webview2.zip');
+    execSync(
+      `curl.exe -sS -L --fail -o "${nupkg}" "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${latest}/microsoft.web.webview2.${latest}.nupkg"`,
+      { stdio: 'inherit' }
+    );
+    execSync(
+      `powershell -NoProfile -Command "Expand-Archive -Path '${nupkg}' -DestinationPath '${wvPkg}' -Force; Remove-Item -Force '${nupkg}'"`,
+      { stdio: 'inherit' }
+    );
+  }
+
   const fw = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
   const csc = path.join(fw, 'csc.exe');
   if (!fs.existsSync(csc)) {
@@ -104,6 +146,8 @@ if (process.platform === 'win32') {
     path.join(fw, 'System.Web.Extensions.dll'),
     path.join(fw, 'System.dll'),
     path.join(fw, 'System.Core.dll'),
+    wvCoreDll,
+    wvWpfDll,
   ];
 
   const cscArgs = [
@@ -115,6 +159,9 @@ if (process.platform === 'win32') {
     `/win32icon:${iconPath}`,
     `/win32manifest:${path.join(desktopDir, 'app.manifest')}`,
     `/resource:${coreExe},LocalShareMCP.core.exe`,
+    `/resource:${wvCoreDll},LocalShareMCP.WebView2.Core.dll`,
+    `/resource:${wvWpfDll},LocalShareMCP.WebView2.Wpf.dll`,
+    `/resource:${wvLoaderDll},LocalShareMCP.WebView2Loader.dll`,
     ...refs.map((r) => `/r:${r}`),
     ...csFiles,
   ];
@@ -122,5 +169,5 @@ if (process.platform === 'win32') {
   execFileSync(csc, cscArgs, { cwd: __dirname, stdio: 'inherit' });
   const sizeMB = (fs.statSync(outDesktopExe).size / (1024 * 1024)).toFixed(2);
   console.log(`\nBuilt desktop app: ${outDesktopExe} (${sizeMB} MB)`);
-  console.log('Double-click LocalShareMCP.exe — auto-configures Cloudflare & opens the native GUI.');
+  console.log('Includes React 19 + Motion + Libraries.dev UI (WebView2) + WPF fallback + auto Cloudflare setup.');
 }
