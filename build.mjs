@@ -116,10 +116,9 @@ if (process.platform === 'win32') {
       `curl.exe -sS -L --fail -o "${nupkg}" "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${latest}/microsoft.web.webview2.${latest}.nupkg"`,
       { stdio: 'inherit' }
     );
-    execSync(
-      `powershell -NoProfile -Command "Expand-Archive -Path '${nupkg}' -DestinationPath '${wvPkg}' -Force; Remove-Item -Force '${nupkg}'"`,
-      { stdio: 'inherit' }
-    );
+    fs.mkdirSync(wvPkg, { recursive: true });
+    execFileSync('tar.exe', ['-xf', nupkg, '-C', wvPkg], { stdio: 'inherit' });
+    fs.unlinkSync(nupkg);
   }
 
   const fw = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
